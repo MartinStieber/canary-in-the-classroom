@@ -3,3 +3,6 @@
 .vscode/c_cpp_properties.json
 .vscode/launch.json
 .vscode/ipch
+
+# Tajné údaje pro nahrávání na server (šablona: secrets.example.h)
+components/espnow_manager/secrets.h

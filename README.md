@@ -13,7 +13,8 @@ Jako kanárek v dole: dřív než se začneme dusit, dá vědět, že je čas ot
 
 - **sensor-node** (ESP32 + SCD41, z USB): měří CO₂, teplotu a vlhkost, počítá trend a historii 24 h a odpovídá na dotazy panelu.
 - **central-station** (ESPink v3.6 + e-paper 7,5", baterie): většinu času spí, periodicky si vyžádá data od uzlů a zobrazí je.
-- Iniciátorem komunikace je vždy panel. Definice protokolu je v `firmware/common/`.
+- **server-dashboard** (Cloudflare Worker + D1): panel mu jednou za několik hodin pošle data, server je uloží pro analýzu a vrátí čas.
+- Iniciátorem komunikace je vždy panel. Definice protokolů (ESP-NOW i HTTP) jsou v `firmware/common/`.
 
 ## Struktura repa
 
@@ -21,7 +22,8 @@ Jako kanárek v dole: dřív než se začneme dusit, dá vědět, že je čas ot
 |---|---|
 | `firmware/central-station/` | Firmware centrální stanice |
 | `firmware/sensor-node/` | Firmware měřicí jednotky |
-| `firmware/common/` | Sdílený protokol a konstanty (jediný zdroj pravdy) |
+| `firmware/server-dashboard/` | Server a dashboard (Cloudflare Worker + D1) |
+| `firmware/common/` | Sdílený protokol a konstanty (jediný zdroj pravdy): ESP-NOW panel ↔ uzel, HTTP panel ↔ server |
 | `hardware/` | Schémata zapojení, PCB, seznam součástek |
 | `models/` | 3D modely a podklady pro tisk (krabičky, držáky) |
 | `docs/` | Dokumentace, zadání, podklady |

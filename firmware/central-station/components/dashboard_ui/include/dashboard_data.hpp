@@ -129,6 +129,12 @@ struct DashboardData {
     std::array<Room, kRoomCount> rooms;     /**< Sloupce zleva doprava */
     Battery battery;
     ExchangeStats exchanges;
+    /**
+     * Čas, ke kterému data platí (unixový čas, UTC). Podle něj se vypíše čas
+     * v záhlaví a hodiny pod časovou osou grafu. 0 nebo cokoli pod
+     * kMinValidUnixTime = hodiny nejsou synchronizované, osa je jen relativní.
+     */
+    std::uint32_t nowUnix = 0;
 };
 
 }  // namespace dash

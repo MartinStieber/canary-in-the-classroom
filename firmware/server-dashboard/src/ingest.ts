@@ -1,0 +1,130 @@
+// POST /v1/ingest: kontrola, výpočet času slotů, zápis do D1, odpověď s ack.
+
+import * as P from "./proto";
+import { canWrite, config, fail, json, nowUnix, readLimited } from "./http";
+import { validateIngest, type IngestIn } from "./validate";
+
+/**
+ * Čas konce slotu podle cloud_proto.hpp:
+ *   ts(seq) = floor(now / SLOT_S) * SLOT_S - (last_seq - seq) * SLOT_S
+ * Nejnovější slot dávky se bere jako "teď" (chyba nejvýš jeden slot).
+ */
+export function slotTime(now: number, lastSeq: number, seq: number): number {
+  return Math.floor(now / P.SLOT_S) * P.SLOT_S - (lastSeq - seq) * P.SLOT_S;
+}
+
+// Jedna dávka slotů = jeden SQL příkaz: pole CO2 jde jako jeden JSON parametr
+// a json_each z něj udělá řádky. Na free plánu je limit 100 parametrů na dotaz,
+// takže 144 hodnot po jedné by se nevešlo.
+//   ?1 team, ?2 node_id, ?3 boot_id, ?4 first_seq, ?5 ts posledního slotu,
+//   ?6 index posledního slotu (počet - 1), ?7 JSON pole CO2
+const INSERT_SAMPLES = `
+INSERT OR IGNORE INTO samples (team, node_id, boot_id, seq, ts, co2)
+SELECT ?1, ?2, ?3, ?4 + j.key, ?5 - (?6 - j.key) * ${P.SLOT_S}, NULLIF(j.value, 0)
+FROM json_each(?7) AS j`;
+
+const INSERT_NODE_STATUS = `
+INSERT INTO node_status (received, team, node_id, boot_id, online, rssi, err, co2, t_x100, rh_x100, d15, age_s)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)`;
+
+const INSERT_PANEL_STATUS = `
+INSERT INTO panel_status (received, team, battery_mv, battery_pct, exch_ok, exch_fail, cycle, fw, reset_reason,
+                          nodes_online, inserted, duplicates)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)`;
+
+interface Ack {
+  [P.K_BOOT_ID]: string;
+  [P.K_LAST_SEQ]: number;
+}
+
+export async function handleIngest(request: Request, env: Env): Promise<Response> {
+  // Pořadí kontrol podle README: token, velikost, JSON, verze, schéma, tým.
+  if (!(await canWrite(request, env))) return fail(P.HTTP_UNAUTHORIZED, P.ERR_UNAUTHORIZED);
+
+  const raw = await readLimited(request, P.MAX_BODY_BYTES);
+  if (raw === null) return fail(P.HTTP_TOO_LARGE, P.ERR_TOO_LARGE, `max ${P.MAX_BODY_BYTES} B`);
+
+  let body: unknown;
+  try {
+    body = JSON.parse(new TextDecoder().decode(raw));
+  } catch {
+    return fail(P.HTTP_BAD_REQUEST, P.ERR_BAD_JSON, "tělo není platný JSON");
+  }
+
+  const checked = validateIngest(body);
+  if (!checked.ok) return fail(P.HTTP_BAD_REQUEST, checked.error, checked.detail);
+  const data = checked.value;
+
+  if (!config(env).allowedTeams.has(data.team)) {
+    return fail(P.HTTP_FORBIDDEN, P.ERR_FORBIDDEN, `tým ${data.team} není v ALLOWED_TEAMS`);
+  }
+
+  const now = nowUnix();
+  const result = await store(env.DB, data, now);
+
+  return json({
+    [P.K_OK]: true,
+    [P.K_SERVER_UNIX]: now,
+    [P.K_ACK]: result.ack,
+    [P.K_INSERTED]: result.inserted,
+    [P.K_DUPLICATES]: result.duplicates,
+  });
+}
+
+/** Zapíše celou dávku v jedné transakci (db.batch), takže se uloží celá, nebo nic. */
+async function store(db: D1Database, data: IngestIn, now: number) {
+  const stmts: D1PreparedStatement[] = [];
+  const histNodes: { nodeId: string; count: number; ack: Ack }[] = [];
+
+  for (const n of data.nodes) {
+    if (n.online && n.hist) {
+      const count = n.hist.co2.length;
+      const lastSeq = n.hist.first_seq + count - 1;
+      stmts.push(
+        db.prepare(INSERT_SAMPLES).bind(
+          data.team, n.node_id, n.boot_id, n.hist.first_seq,
+          slotTime(now, lastSeq, lastSeq), count - 1, JSON.stringify(n.hist.co2),
+        ),
+      );
+      histNodes.push({ nodeId: String(n.node_id), count, ack: { [P.K_BOOT_ID]: n.boot_id, [P.K_LAST_SEQ]: lastSeq } });
+    }
+  }
+
+  for (const n of data.nodes) {
+    stmts.push(
+      n.online
+        ? db.prepare(INSERT_NODE_STATUS).bind(
+            now, data.team, n.node_id, n.boot_id, 1, n.rssi, n.err,
+            n.last.co2, n.last.t_x100, n.last.rh_x100, n.last.d15, n.last.age_s,
+          )
+        : db.prepare(INSERT_NODE_STATUS).bind(now, data.team, n.node_id, null, 0, null, null, null, null, null, null, null),
+    );
+  }
+
+  // Sloty a stav uzlů v jedné transakci. Řádek panel_status až potom, protože
+  // potřebuje počty vložených slotů z meta.changes. Kdyby jeho zápis selhal,
+  // panel dostane 500 a dávku zopakuje; sloty se díky INSERT OR IGNORE nezdvojí.
+  const results = stmts.length > 0 ? await db.batch(stmts) : [];
+
+  let inserted = 0;
+  let total = 0;
+  const ack: Record<string, Ack> = {};
+  histNodes.forEach((h, i) => {
+    inserted += results[i]?.meta.changes ?? 0;
+    total += h.count;
+    // Uloženo (nebo už bylo uložené dřív): panel může posunout "odesláno do".
+    ack[h.nodeId] = h.ack;
+  });
+  const duplicates = total - inserted;
+
+  const p = data.panel;
+  await db
+    .prepare(INSERT_PANEL_STATUS)
+    .bind(
+      now, data.team, p.battery_mv, p.battery_pct, p.exch_ok, p.exch_fail, p.cycle, p.fw, p.reset_reason,
+      data.nodes.filter((n) => n.online).length, inserted, duplicates,
+    )
+    .run();
+
+  return { ack, inserted, duplicates };
+}

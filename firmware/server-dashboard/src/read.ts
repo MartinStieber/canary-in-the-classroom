@@ -1,0 +1,178 @@
+// Čtecí endpointy pro dashboard a analýzu: /v1/summary, /v1/series, /v1/status, /v1/export.
+// Každý dotaz na samples filtruje (team, node_id, ts), aby šel přes index samples_ts
+// a nepočítal se do limitu přečtených řádků víc, než je potřeba.
+
+import * as P from "./proto";
+import { config, fail, intParam, json, nowUnix, type Config } from "./http";
+
+const DAY = 86400;
+const MAX_RANGE_S = 400 * DAY;
+const NODE_IDS = Array.from({ length: P.MAX_NODES }, (_, i) => i + 1);
+
+/** Rozsah from..to z query, ořezaný na rozumné meze. */
+function range(url: URL, defaultSpan: number): { from: number; to: number } {
+  const now = nowUnix();
+  const to = Math.min(intParam(url, "to", now), now + DAY);
+  let from = intParam(url, "from", to - defaultSpan);
+  if (from >= to) from = to - defaultSpan;
+  if (to - from > MAX_RANGE_S) from = to - MAX_RANGE_S;
+  return { from, to };
+}
+
+/** Uzly z ?node=1,2 (nebo všechny). */
+function nodesParam(url: URL): number[] | null {
+  const raw = url.searchParams.get("node");
+  if (!raw) return NODE_IDS;
+  const ids = raw.split(",").map(Number);
+  if (ids.some((n) => !NODE_IDS.includes(n))) return null;
+  return [...new Set(ids)].sort();
+}
+
+function roomName(cfg: Config, nodeId: number): string {
+  return cfg.roomNames[String(nodeId)] ?? `Učebna ${nodeId}`;
+}
+
+// ------------------------------------------------------------------ summary
+
+export async function handleSummary(env: Env): Promise<Response> {
+  const cfg = config(env);
+  const team = cfg.dashboardTeam;
+  const db = env.DB;
+
+  const perNode = NODE_IDS.flatMap((id) => [
+    db.prepare("SELECT * FROM node_status WHERE team = ?1 AND node_id = ?2 ORDER BY received DESC LIMIT 1").bind(team, id),
+    db.prepare("SELECT received FROM node_status WHERE team = ?1 AND node_id = ?2 AND online = 1 ORDER BY received DESC LIMIT 1").bind(team, id),
+    db.prepare("SELECT ts, co2 FROM samples WHERE team = ?1 AND node_id = ?2 ORDER BY ts DESC LIMIT 1").bind(team, id),
+    db.prepare("SELECT ts FROM samples WHERE team = ?1 AND node_id = ?2 ORDER BY ts ASC LIMIT 1").bind(team, id),
+  ]);
+
+  const [panelRes, uploadsRes, ...nodeRes] = await db.batch([
+    db.prepare("SELECT * FROM panel_status WHERE team = ?1 ORDER BY received DESC LIMIT 1").bind(team),
+    db.prepare("SELECT COUNT(*) AS n, MIN(received) AS first FROM panel_status WHERE team = ?1").bind(team),
+    ...perNode,
+  ]);
+
+  const first = <T>(r: D1Result | undefined) => (r?.results[0] as T | undefined) ?? null;
+  const uploads = first<{ n: number; first: number | null }>(uploadsRes);
+
+  const rooms = NODE_IDS.map((id, i) => {
+    const base = i * 4;
+    return {
+      node_id: id,
+      name: roomName(cfg, id),
+      status: first<Record<string, unknown>>(nodeRes[base]),
+      last_online: first<{ received: number }>(nodeRes[base + 1])?.received ?? null,
+      last_sample: first<{ ts: number; co2: number | null }>(nodeRes[base + 2]),
+      first_sample_ts: first<{ ts: number }>(nodeRes[base + 3])?.ts ?? null,
+    };
+  });
+
+  return json({
+    server_unix: nowUnix(),
+    team,
+    upload_interval_s: cfg.uploadIntervalS,
+    public_read: cfg.publicRead,
+    slot_s: P.SLOT_S,
+    panel: first<Record<string, unknown>>(panelRes),
+    uploads: { count: uploads?.n ?? 0, first: uploads?.first ?? null },
+    rooms,
+  });
+}
+
+// ------------------------------------------------------------------- series
+
+/**
+ * Průběh CO2 po uzlech. bucket [s] = šířka průměrování (násobek slotu),
+ * výchozí 600 = surové 10min sloty.
+ */
+export async function handleSeries(url: URL, env: Env): Promise<Response> {
+  const cfg = config(env);
+  const nodes = nodesParam(url);
+  if (!nodes) return fail(400, "bad_request", "node: 1 až " + P.MAX_NODES);
+
+  const { from, to } = range(url, 7 * DAY);
+  const bucket = Math.max(P.SLOT_S, Math.round(intParam(url, "bucket", P.SLOT_S) / P.SLOT_S) * P.SLOT_S);
+
+  const stmt = env.DB.prepare(
+    `SELECT (ts / CAST(?4 AS INTEGER)) * CAST(?4 AS INTEGER) AS t, CAST(ROUND(AVG(co2)) AS INTEGER) AS v
+     FROM samples WHERE team = ?1 AND node_id = ?2 AND ts > ?3 AND ts <= ?5
+     GROUP BY t ORDER BY t`,
+  );
+  const results = await env.DB.batch(nodes.map((id) => stmt.bind(cfg.dashboardTeam, id, from, bucket, to)));
+
+  const out: Record<string, { t: number[]; v: (number | null)[] }> = {};
+  nodes.forEach((id, i) => {
+    const rows = (results[i]?.results ?? []) as { t: number; v: number | null }[];
+    out[String(id)] = { t: rows.map((r) => r.t), v: rows.map((r) => r.v) };
+  });
+
+  return json({ from, to, bucket, nodes: out });
+}
+
+// ------------------------------------------------------------------- status
+
+/** Historie stavu panelu a uzlů (baterie, signál, chyby) pro diagnostiku. */
+export async function handleStatus(url: URL, env: Env): Promise<Response> {
+  const cfg = config(env);
+  const { from, to } = range(url, 30 * DAY);
+  const [panel, nodes] = await env.DB.batch([
+    env.DB.prepare(
+      `SELECT received, battery_mv, battery_pct, exch_ok, exch_fail, cycle, fw, reset_reason, nodes_online, inserted, duplicates
+       FROM panel_status WHERE team = ?1 AND received > ?2 AND received <= ?3 ORDER BY received`,
+    ).bind(cfg.dashboardTeam, from, to),
+    env.DB.prepare(
+      `SELECT received, node_id, boot_id, online, rssi, err, co2, t_x100, rh_x100, d15, age_s
+       FROM node_status WHERE team = ?1 AND received > ?2 AND received <= ?3 ORDER BY received, node_id`,
+    ).bind(cfg.dashboardTeam, from, to),
+  ]);
+  return json({ from, to, panel: panel?.results ?? [], nodes: nodes?.results ?? [] });
+}
+
+// ------------------------------------------------------------------- export
+
+/**
+ * GET /v1/export?node=1&from=<unix>&to=<unix>&format=csv
+ * Sloupce ts,node_id,boot_id,seq,co2 (cloud_proto.hpp). Prázdné co2 = slot bez měření.
+ * Navíc: node vynechat = všechny uzly, format=json, iso=1 přidá sloupec time (UTC, ISO 8601).
+ */
+export async function handleExport(url: URL, env: Env): Promise<Response> {
+  const cfg = config(env);
+  const nodes = nodesParam(url);
+  if (!nodes) return fail(400, "bad_request", "node: 1 až " + P.MAX_NODES);
+
+  const format = url.searchParams.get("format") ?? "csv";
+  if (format !== "csv" && format !== "json") return fail(400, "bad_request", "format: csv nebo json");
+  const iso = url.searchParams.get("iso") === "1";
+
+  const now = nowUnix();
+  const to = Math.min(intParam(url, "to", now), now + DAY);
+  const from = intParam(url, "from", 0);
+
+  const stmt = env.DB.prepare(
+    `SELECT ts, node_id, boot_id, seq, co2 FROM samples
+     WHERE team = ?1 AND node_id = ?2 AND ts >= ?3 AND ts <= ?4 ORDER BY ts, seq`,
+  );
+  const results = await env.DB.batch(nodes.map((id) => stmt.bind(cfg.dashboardTeam, id, from, to)));
+  type Row = { ts: number; node_id: number; boot_id: string; seq: number; co2: number | null };
+  const rows = results.flatMap((r) => (r.results ?? []) as Row[]).sort((a, b) => a.ts - b.ts || a.node_id - b.node_id);
+
+  const name = `canary-${nodes.length === NODE_IDS.length ? "all" : "node" + nodes.join("-")}-${from}-${to}`;
+
+  if (format === "json") {
+    return json(iso ? rows.map((r) => ({ ...r, time: new Date(r.ts * 1000).toISOString() })) : rows, 200, {
+      "Content-Disposition": `attachment; filename="${name}.json"`,
+    });
+  }
+
+  const header = iso ? "ts,time,node_id,boot_id,seq,co2" : "ts,node_id,boot_id,seq,co2";
+  const lines = rows.map((r) =>
+    [r.ts, ...(iso ? [new Date(r.ts * 1000).toISOString()] : []), r.node_id, r.boot_id, r.seq, r.co2 ?? ""].join(","),
+  );
+  return new Response([header, ...lines].join("\n") + "\n", {
+    headers: {
+      "Content-Type": "text/csv; charset=utf-8",
+      "Content-Disposition": `attachment; filename="${name}.csv"`,
+      "Cache-Control": "no-store",
+    },
+  });
+}

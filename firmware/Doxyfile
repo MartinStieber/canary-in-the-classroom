@@ -17,7 +17,8 @@ EXCLUDE_PATTERNS       = */.pio/* \
                          */host/* \
                          */tools/* \
                          */CHANGELOG.md \
-                         */secrets*.h
+                         */secrets*.h \
+                         */node_modules/*
 USE_MDFILE_AS_MAINPAGE = $(PWD)/README.md
 STRIP_FROM_PATH        = .
 

@@ -1,0 +1,16 @@
+{
+  "folders": [
+    { "name": "server-dashboard (server)", "path": "firmware/server-dashboard" },
+    { "name": "common (protokol)", "path": "firmware/common" }
+  ],
+  "settings": {
+    "typescript.tsdk": "firmware/server-dashboard/node_modules/typescript/lib",
+    "files.exclude": {
+      "**/node_modules": true,
+      "**/.wrangler": true
+    }
+  },
+  "extensions": {
+    "recommendations": ["dbaeumer.vscode-eslint", "esbenp.prettier-vscode", "vitest.explorer"]
+  }
+}

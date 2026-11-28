@@ -1,0 +1,7 @@
+node_modules/
+.wrangler/
+dist/
+# Lokální tajemství pro wrangler dev (INGEST_TOKEN)
+.dev.vars
+# Vygenerované typy (npm run typecheck)
+worker-configuration.d.ts

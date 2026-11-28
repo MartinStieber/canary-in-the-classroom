@@ -4,6 +4,15 @@ Komunikace zobrazovacího panelu se třemi čidlovými uzly přes ESP-NOW. C++ k
 
 Použití: **`begin()`, `sync()`, `end()`**. Požadavky, příjem, kontrolu zpráv i skládání historie řeší třída `EspNowManager`.
 
+Komponenta obsahuje i odeslání dat ven a hodiny panelu:
+
+| Třída / modul | Co dělá |
+|---|---|
+| `EspNowManager` | komunikace s uzly přes ESP-NOW, stav uzlů v NVS |
+| `CloudUploader` | připojí Wi-Fi, pošle data na server (HTTPS POST JSON), nastaví hodiny, viz [Nahrávání na server](#nahrávání-na-server) |
+| `UploadSchedule` | kdy nahrávat (stav v RTC paměti, opakování po chybě) |
+| `panel_clock` | systémový čas panelu, viz [Hodiny](#hodiny) |
+
 ## Rychlý start
 
 V `CMakeLists.txt` své komponenty přidej `REQUIRES espnow_manager`.
@@ -63,6 +72,8 @@ Všechna pole se indexují `node_id - 1`.
 | `rh_x100` | Vlhkost × 100 [%] | `valid` |
 | `co2_delta_15m` | Změna CO₂ za 15 min [ppm] | `valid` |
 | `err_flags` | `LET_E_*` / `LET_I_*` | `valid` |
+| `age_s` | Sekundy od posledního platného měření uzlu | `valid` |
+| `boot_id` | `boot_id` uzlu z `RESP` | `valid` |
 | `RSSI` | Síla signálu [dBm] | `valid` |
 | `history_valid` | Historie byla v tomto cyklu potvrzena jako aktuální. | vždy |
 | `history` | Poslední historie, kterou panel zná. | aktuální jen při `history_valid` |
@@ -145,7 +156,7 @@ Aby panel po probuzení nestahoval celou historii znovu, ukládá se do NVS v na
 - **Historie z NVS může být stará**, třeba po delším vypnutí panelu. Za aktuální ji považuj jen při `history_valid`.
 - **NVS:** pokud `nvs_flash_init()` hlásí plný oddíl nebo jinou verzi, `begin()` ho **smaže**, včetně dat jiných částí aplikace. Stav uzlů se pak stáhne znovu.
 - `end()` ponechává inicializované NVS, `esp_netif` a výchozí event loop, protože jsou sdílené.
-- `end()` vypíná Wi-Fi, takže komponentu nelze bez úprav kombinovat s jiným kódem, který Wi-Fi sám používá.
+- `end()` vypíná Wi-Fi. `CloudUploader::upload()` volej až po `end()`, Wi-Fi si zapne a vypne sám.
 - **MAC adresy uzlů** se berou z `NODE_1_MAC` až `NODE_3_MAC` v `let_proto.hpp`. Musí odpovídat skutečným deskám.
 
 ## Struktura
@@ -153,6 +164,71 @@ Aby panel po probuzení nestahoval celou historii znovu, ukládá se do NVS v na
 ```
 espnow_manager/
 ├── CMakeLists.txt
-├── espnow_manager.hpp    třída EspNowManager a datové struktury
-└── espnow_manager.cpp    inicializace, příjem, synchronizace, ukládání stavu
+├── espnow_manager.hpp/.cpp   třída EspNowManager: ESP-NOW, synchronizace, stav uzlů v NVS
+├── cloud_uploader.hpp/.cpp   CloudUploader a UploadSchedule: Wi-Fi, HTTPS, potvrzení v NVS
+├── cloud_payload.hpp/.cpp    sestavení JSON a čtení odpovědi (bez ESP-IDF, jde testovat na PC)
+├── panel_clock.hpp/.cpp      systémový čas panelu
+├── secrets.example.h         šablona přihlašovacích údajů (v gitu)
+└── secrets.h                 skutečné údaje (mimo git, vytvoří se při buildu)
 ```
+
+## Nahrávání na server
+
+Formát zpráv určuje [`common/cloud_proto.hpp`](../../../common/cloud_proto.hpp) (klíče, limity, HTTP kódy), `cloud_payload` a `cloud_uploader` ho includují. Význam polí a návrh serveru popisuje kapitola „Cloud (Cloudflare): návrh“ v README `central-station`, server je v [`server-dashboard`](../../../server-dashboard/). Tady je jen strana panelu.
+
+### Nastavení
+
+Při prvním buildu se `secrets.h` vytvoří z [`secrets.example.h`](secrets.example.h). Údaje doplň **jen do `secrets.h`**, ten je v `.gitignore` (repo je veřejné):
+
+```c
+#define CLOUD_WIFI_SSID     "nazev-site"
+#define CLOUD_WIFI_PASSWORD "heslo"          /* "" = otevřená síť */
+#define CLOUD_URL           "https://canary.<účet>.workers.dev/v1/ingest"
+#define CLOUD_TOKEN         "..."            /* Authorization: Bearer <token> */
+```
+
+Prázdné `CLOUD_WIFI_SSID` nebo `CLOUD_URL` nahrávání vypne. Podporované sítě: WPA2/WPA3 Personal a otevřené, **ne** WPA2-Enterprise.
+
+### Použití
+
+```cpp
+static CloudUploader uploader;               // static: asi 6 kB
+RTC_DATA_ATTR static UploadSchedule plan;    // přežije deep sleep; samé nuly = nahrát hned
+
+plan.tick();                                 // jednou za cyklus
+if (plan.due()) {
+    cloud::PanelStatus panel;                // baterie, počítadla, verze firmwaru ...
+    const auto result = uploader.upload(rx, synced, panel, plan.nodeMask());
+    plan.onResult(result, 36);               // běžně další za 36 cyklů (6 h)
+}
+```
+
+`upload()` blokuje (typicky jednotky sekund, pojistka 60 s). Síť a TLS běží v pomocném tasku s 10 kB zásobníku, takže hlavní task nepotřebuje větší zásobník.
+
+### Co se posílá
+
+- Za každý uzel aktuální měření, nebo `"online": false`, když neodpověděl.
+- Historie jen u uzlů s `history_valid` (server bere poslední slot jako „teď“) a jen sloty, které server ještě nepotvrdil.
+- Potvrzení (`ack`: `boot_id` + `last_seq`) se ukládá do NVS, namespace `cloud`, klíče `n1_up` až `n3_up`. Po restartu uzlu (jiné `boot_id`) se posílá jeho nová historie celá.
+- Plná dávka (3 × 144 slotů) má kolem 3 kB, buffer 5 kB.
+
+### Výsledky a plánování
+
+| `Result` | Kdy | `UploadSchedule` |
+|---|---|---|
+| `Ok` | HTTP 200 a `"ok": true` | další za běžný interval |
+| `Retry` | Wi-Fi, síť, timeout, 429, 5xx, nečitelná odpověď | za 2, 4, 8 … cyklů, nejvýš za interval |
+| `Rejected` | 400, 401, 403, `"ok": false` | za běžný interval (opakování nepomůže) |
+| `TooLarge` | 413, nebo se dávka nevešla do bufferu | další cykly po jednom uzlu |
+| `NotConfigured` | prázdné údaje v `secrets.h` | za běžný interval |
+
+Za cyklus proběhne nejvýš jeden pokus. Timeouty: připojení k Wi-Fi 10 s, každá HTTP operace 10 s.
+
+## Hodiny
+
+Panel nemá vlastní hodiny s baterií. Čas drží RTC čipu: běží i v deep sleepu a přežije softwarový reset, **ne úplné odpojení napájení**.
+
+- Čas se nastaví ze `server_unix` po každém úspěšném nahrání (`panel_clock::set()`, zaloguje i drift od minulé synchronizace).
+- `panel_clock::now()` vrací 0, dokud čas není platný (před 1. 1. 2024). `isValid()` se ptá na totéž.
+- `floorToSlot()` zaokrouhlí čas dolů na 10 minut, stejně jako server při výpočtu časů slotů.
+- Aplikace (`main.cpp`) nahrává hned po zapnutí, a dokud čas neplatí, ještě před překreslením displeje, aby se čas ukázal už v prvním cyklu.

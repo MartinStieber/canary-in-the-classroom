@@ -73,6 +73,7 @@ void fillDemoData(DashboardData &data)
 
     data.battery = { .voltageV = 3.92f, .percent = 78 };
     data.exchanges = { .ok = 1284, .failed = 7 };
+    data.nowUnix = 1795864200;                  /* 28. 11. 2026 11:10 UTC = 12:10 SEČ (kDemoNow) */
 }
 
 void applyErrorStates(DashboardData &data)
@@ -86,6 +87,7 @@ void applyErrorStates(DashboardData &data)
         .humidityPct = 52.0f,
     }, -93);
     data.battery.percent = 10;
+    data.nowUnix = 0;                           /* nesynchronizované hodiny: jen relativní osa */
 }
 
 }  // namespace dash
