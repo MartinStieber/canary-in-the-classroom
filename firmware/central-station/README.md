@@ -93,7 +93,7 @@ Panel nemá hodiny a nepotřebuje je. Server dopočítá čas slotů:
 2. Server spočítá `boot_unix = server_now − anchor_ago_s − uptime_s`.
 3. Slot `seq` skončil v `boot_unix + seq × 600`.
 
-> **Předpoklad k ověření s Kubou:** slot č. k se uzavírá při uptime `k × 600 s` (sloty číslované od 1, viz `common/README.md`). Pokud uzel sloty zarovnává jinak (třeba na reálný čas), vzorec se změní.
+> **Mezera ve specifikaci (`common`):** říká, že sloty jsou po 10 min a číslují se od 1, ale ne kdy přesně se slot uzavírá. Vzorec výše předpokládá, že slot č. k se uzavírá při uptime `k × 600 s`. Pokud to uzel dělá jinak, bude čas slotů posunutý nejvýš o jeden slot (10 min). Přesněji to jde jen doplněním jedné věty do `common` (změna sdíleného kontraktu, tedy přes PR).
 
 Chyba je zhruba v řádu sekund (rozlišení `uptime_s`, latence, drift krystalu). V odpovědi server vrací `server_unix`. Panel z něj může nastavit systémový čas (`settimeofday`), čímž se vyřeší i TODO "Čas" výše. Jestli čas přežije deep sleep, ověřit.
 
@@ -218,7 +218,7 @@ Nová komponenta `components/cloud_uploader/` (podobné rozhraní jako `EspNowMa
 
 Zapojení do `main.cpp`: po `dashboard.refresh()` a `dashboard.end()` (napájení displeje vypnuté), jen když je nahrání na řadě a baterie je v pořádku.
 
-**Tajemství a Wi-Fi:** SSID, heslo a token **nikdy do gitu**. Repo je veřejné. Navrhuji `secrets.hpp` (v `.gitignore`) a `secrets.example.hpp` s prázdnými hodnotami v repu. Školní Wi-Fi bývá WPA2-Enterprise nebo za přihlašovací stránkou, což ESP32 nezvládne jednoduchým nastavením. Zjistit, jaká síť v učebnách je, případně počítat s vlastním AP nebo hotspotem.
+**Tajemství a Wi-Fi:** SSID, heslo a token **nikdy do gitu**. Repo je veřejné. Navrhuji `secrets.hpp` (v `.gitignore`) a `secrets.example.hpp` s prázdnými hodnotami v repu. V učebnách je speciální IoT síť. Ověřit: typ zabezpečení (jednoduché heslo je v pořádku, WPA2-Enterprise by bylo potřeba řešit zvlášť), zda je potřeba registrovat MAC adresu panelu, a hlavně zda z ní jde ven na port 443 (TLS) k `*.workers.dev`.
 
 ### Worker a nasazení (mimo tuto složku)
 
@@ -226,8 +226,8 @@ Navrhuji složku `cloud/` v kořeni repa (TypeScript Worker, `wrangler.toml`, `s
 
 ### TODO (cloud)
 
-- [ ] Domluvit s Kubou předpoklad o číslování a čase slotů (viz "Čas").
-- [ ] Zjistit Wi-Fi v učebnách (WPA2-Enterprise, portál?) a rozhodnout o AP.
+- [ ] Rozhodnout, jestli doplnit do `common`, kdy se slot uzavírá (viz "Čas"), nebo nechat chybu času do 10 min.
+- [ ] IoT síť v učebnách: zabezpečení, registrace MAC, přístup ven na 443.
 - [ ] Vytvořit D1 databázi a Worker, nasadit schéma.
 - [ ] Napsat `/v1/ingest`, `/v1/export` a otestovat přes `curl` se syntetickými daty (bez hardwaru).
 - [ ] `cloud_uploader` + `secrets.example.hpp` + zapojení do `main.cpp`.
