@@ -1,13 +1,13 @@
 // Čidlový uzel: placeholder (blink).
 // TODO: SCD41 přes I2C, trend 15 min, historie 24 h, detekce chyby čidla,
-//       ESP-NOW odpovědi na požadavky panelu (viz ../../common/let_proto.h).
+//       ESP-NOW odpovědi na požadavky panelu (viz ../../common/let_proto.hpp).
 
 #include "driver/gpio.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
-#include "let_proto.h"
+#include "let_proto.hpp"
 
 static const char *TAG = "sensor-node";
 

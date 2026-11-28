@@ -2,13 +2,13 @@
 // Cílový cyklus: probuzení -> ESP-NOW dotaz na uzly -> překreslení displeje -> deep sleep.
 // Teď: jednorázově zobrazí testovací obrazovku dashboardu.
 // TODO: ESP-NOW, měření baterie, deep sleep, počítadla výměn
-//       (viz ../../common/let_proto.h).
+//       (viz ../../common/let_proto.hpp).
 
 #include "esp_log.h"
 
-#include "let_proto.h"
-
+#include "let_proto.hpp"
 #include "dashboard_ui.hpp"
+#include "espnow_manager.hpp"
 
 static const char *TAG = "central-station";
 

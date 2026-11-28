@@ -1,0 +1,158 @@
+# espnow_manager
+
+Komunikace zobrazovacího panelu se třemi čidlovými uzly přes ESP-NOW. C++ komponenta pro ESP-IDF, protokol popisuje [`let_proto.hpp`](../../../common/let_proto.hpp) a PDF specifikace ve stejné složce.
+
+Použití: **`begin()`, `sync()`, `end()`**. Požadavky, příjem, kontrolu zpráv i skládání historie řeší třída `EspNowManager`.
+
+## Rychlý start
+
+V `CMakeLists.txt` své komponenty přidej `REQUIRES espnow_manager`.
+
+```cpp
+#include "esp_log.h"
+#include "espnow_manager.hpp"
+
+extern "C" void app_main(void)
+{
+    static EspNowManager espnow;                 // static: asi 1 kB
+    static EspNowManager::recv_data data;        // static: asi 1 kB
+
+    ESP_ERROR_CHECK(espnow.begin());
+
+    const esp_err_t err = espnow.sync(data, LET_F_WANT_HIST);
+    if (err != ESP_OK) {
+        ESP_LOGE("app", "Sync failed: %s", esp_err_to_name(err));
+    }
+
+    for (size_t i = 0; i < EspNowManager::NODE_COUNT; i++) {
+        if (!data.valid[i]) continue;            // uzel neodpověděl
+        ESP_LOGI("app", "Node %u: %u ppm",
+                 static_cast<unsigned>(i + 1), data.co2_ppm[i]);
+    }
+
+    espnow.end();                                // vypne Wi-Fi, např. před deep sleepem
+}
+```
+
+## API
+
+| Člen | Popis |
+|---|---|
+| `begin()` | Inicializuje NVS, Wi-Fi (STA, kanál `CHANNEL`), ESP-NOW, přijímací frontu a peery. Poprvé načte stav uzlů z NVS. |
+| `sync(data, flags)` | Postupně se dotáže všech uzlů, naplní `data` a uloží změny do NVS. Blokuje. |
+| `end()` | Zruší ESP-NOW, vypne Wi-Fi, smaže frontu. Volá ho i destruktor. |
+| `NODE_COUNT` | Počet uzlů (3). |
+
+### Flags pro `sync()`
+
+| Hodnota | Význam |
+|---|---|
+| `0` | Jen aktuální měření. |
+| `LET_F_WANT_HIST` | Měření a historie (uzel posílá, co panelu chybí). |
+| `LET_F_FULL_RESYNC` | Měření a celá historie znovu; `LET_F_WANT_HIST` se doplní sám. |
+
+### `recv_data`
+
+Všechna pole se indexují `node_id - 1`.
+
+| Pole | Obsah | Kdy platí |
+|---|---|---|
+| `valid` | Uzel odpověděl. | vždy |
+| `co2_ppm` | CO₂ [ppm] | `valid` |
+| `temp_c_x100` | Teplota × 100 [°C] | `valid` |
+| `rh_x100` | Vlhkost × 100 [%] | `valid` |
+| `co2_delta_15m` | Změna CO₂ za 15 min [ppm] | `valid` |
+| `err_flags` | `LET_E_*` / `LET_I_*` | `valid` |
+| `RSSI` | Síla signálu [dBm] | `valid` |
+| `history_valid` | Historie byla v tomto cyklu potvrzena jako aktuální. | vždy |
+| `history` | Poslední historie, kterou panel zná. | aktuální jen při `history_valid` |
+
+- Když uzel neodpoví, hodnoty měření v `data` **zůstanou z minulého volání**. Vždy nejdřív zkontroluj `valid`.
+- `valid` znamená, že přišla odpověď, ne že je měření v pořádku. To říká `err_flags`.
+- Při `flags = 0` je `history_valid` vždy `false`.
+
+## Chyby
+
+| Funkce | Návratová hodnota | Příčina |
+|---|---|---|
+| `begin()` | `ESP_ERR_INVALID_STATE` | Tato nebo jiná instance už běží. |
+| | `ESP_ERR_NO_MEM` | Nepodařilo se vytvořit frontu. |
+| | jiná chyba ESP-IDF | Selhala inicializace NVS, sítě, Wi-Fi, ESP-NOW nebo přidání peeru. |
+| `sync()` | `ESP_OK` | Cyklus proběhl, **i když neodpověděl žádný uzel**. |
+| | `ESP_ERR_INVALID_STATE` | Neproběhl úspěšný `begin()`. |
+| | `ESP_ERR_INVALID_ARG` | Neznámý flag. |
+| | `ESP_ERR_ESPNOW_NOT_INIT` | ESP-NOW někdo mezitím ukončil. |
+
+`begin()` při chybě uvolní vše, co stihl vytvořit, a jde ho zavolat znovu. Zařízení se samo nerestartuje; co dělat dál, rozhoduje volající.
+
+Chyba čtení nebo zápisu stavu v NVS běh nezastaví, jen se zaloguje. Neuložený stav se zkusí zapsat při dalším `sync()`.
+
+Neúspěch jednoho uzlu (nejde odeslat, nepřišla odpověď, neúplná historie) `sync()` nezastaví, jen se zaloguje a pokračuje se dalším.
+
+## Logy
+
+Všechny mají tag `EspNowManager`.
+
+| Úroveň | Příklady |
+|---|---|
+| Error | selhání inicializace, odeslání nebo přidání peeru, špatné parametry |
+| Warning | opakování dotazu, uzel bez odpovědi, neplatná zpráva, neúplná historie, plná fronta, smazání NVS, chyba čtení nebo zápisu stavu |
+| Info | úspěšná inicializace, načtení stavu, restart uzlu, souhrn po `sync()` |
+| Debug | paket od neznámého odesílatele |
+
+Pro debug zprávy je potřeba zvýšit úroveň logování v konfiguraci projektu.
+
+## Jak to funguje
+
+1. `sync()` vyprázdní frontu, sestaví `REQ` s novým `req_id` a pošle ho uzlu.
+2. Callback (běží ve Wi-Fi tasku) zahodí cizí odesílatele a špatné délky, zbytek vloží do fronty.
+3. `sync()` čeká nejvýše 100 ms na `RESP` a po každé další zprávě (`HIST`) znovu nejvýše 100 ms. Zprávy mohou přijít v libovolném pořadí.
+4. Kontroluje se MAC, hlavička, `req_id`, délka, obsah a návaznost historie.
+5. Historie se spojí s uloženou a ořízne na 144 slotů. Změní se jen tehdy, když dorazila celá a navazuje.
+6. Když se změní `boot_id` (restart uzlu), uložená historie se smaže.
+
+### Opakování
+
+Když od uzlu nedorazí vše požadované, panel pošle **tentýž `REQ`** (stejné `req_id` i ostatní pole) znovu, celkem nejvýše třikrát. Uzel na něj podle specifikace odpoví stejně jako poprvé.
+
+- Co dorazilo v dřívějších pokusech, zůstává. Stačí, aby se doplnily chybějící zprávy.
+- Pokud po třech pokusech přišel `RESP`, ale ne celá historie, `valid` je `true` a `history_valid` je `false`.
+- Hodnoty jsou v konstantách `PACKET_TIMEOUT_MS` a `MAX_ATTEMPTS` v [`espnow_manager.hpp`](espnow_manager.hpp).
+
+Nedostupný uzel zdrží `sync()` asi o 0,3 s. Teoretické maximum, když zprávy chodí pomalu a neúplně, je zhruba 1,2 s na uzel.
+
+## Uložený stav (NVS)
+
+Aby panel po probuzení nestahoval celou historii znovu, ukládá se do NVS v namespace `espnow_mgr`:
+
+| Klíč | Obsah | Kdy se zapisuje |
+|---|---|---|
+| `n1_state` až `n3_state` | `boot_id`, `have_seq`, historie, MAC uzlu a verze formátu (312 B) | na konci `sync()`, jen když se stav uzlu změnil |
+| `n1_req` až `n3_req` | `request_id` | před každým odesláním `REQ` |
+
+- `request_id` se ukládá proto, že na zopakované `req_id` uzel podle specifikace odpoví stejně jako minule.
+- Stav se čte jen při prvním `begin()` objektu. Potom platí kopie v RAM.
+- Uložený stav se ignoruje, když nesedí velikost, verze (`STATE_VERSION`) nebo MAC uzlu, nebo si údaje o historii odporují.
+- Po restartu uzlu (jiný `boot_id`) se jeho historie zahodí a stáhne znovu.
+- Vymazat stav jde přes `pio run -t erase`, po kterém je potřeba firmware znovu nahrát. Samotnou historii obnoví i `sync()` s `LET_F_FULL_RESYNC`.
+- Opotřebení flash: při probuzení jednou za 10 minut vychází hrubý odhad na desítky let.
+
+## Pravidla a omezení
+
+- **Jen jedna aktivní instance.**
+- **Není thread-safe.** `begin()`, `sync()` a `end()` volej z jednoho tasku.
+- **Zásobník:** objekt i `recv_data` deklaruj jako `static`. Samotný `sync()` si bere asi 1,1 kB a hlavní task má ve výchozím nastavení 3584 B.
+- **Historie z NVS může být stará**, třeba po delším vypnutí panelu. Za aktuální ji považuj jen při `history_valid`.
+- **NVS:** pokud `nvs_flash_init()` hlásí plný oddíl nebo jinou verzi, `begin()` ho **smaže**, včetně dat jiných částí aplikace. Stav uzlů se pak stáhne znovu.
+- `end()` ponechává inicializované NVS, `esp_netif` a výchozí event loop, protože jsou sdílené.
+- `end()` vypíná Wi-Fi, takže komponentu nelze bez úprav kombinovat s jiným kódem, který Wi-Fi sám používá.
+- **MAC adresy uzlů** se berou z `NODE_1_MAC` až `NODE_3_MAC` v `let_proto.hpp`. Musí odpovídat skutečným deskám.
+
+## Struktura
+
+```
+espnow_manager/
+├── CMakeLists.txt
+├── espnow_manager.hpp    třída EspNowManager a datové struktury
+└── espnow_manager.cpp    inicializace, příjem, synchronizace, ukládání stavu
+```

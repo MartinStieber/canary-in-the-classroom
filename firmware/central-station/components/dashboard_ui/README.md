@@ -160,7 +160,7 @@ Prahy CO₂ jsou v [`dashboard_data.hpp`](include/dashboard_data.hpp), ostatní 
 
 ## Napojení na protokol ESP-NOW
 
-Příklad převodu zprávy `let_resp_t` z [`let_proto.h`](../../../common/let_proto.h). Které příznaky znamenají chybu čidla, rozhoduje aplikace; tohle je jen návrh.
+Příklad převodu zprávy `let_resp_t` z [`let_proto.hpp`](../../../common/let_proto.hpp). Které příznaky znamenají chybu čidla, rozhoduje aplikace; tohle je jen návrh.
 
 ```cpp
 void applyResponse(dash::DashboardData &data, const let_resp_t &resp)
