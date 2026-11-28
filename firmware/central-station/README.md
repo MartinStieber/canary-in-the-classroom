@@ -87,15 +87,19 @@ Bonus ze zadání (bod 8): ukládat data na cloud pro pozdější analýzu (bod 
 
 ### Čas panelu a čas slotů
 
-Panel nemá hodiny a nepotřebuje je. Server dopočítá čas slotů:
+Uzly ani panel nemají skutečný čas, takže ho dodává server:
 
-1. Panel pošle u každého uzlu `uptime_s` z `RESP` a `anchor_ago_s` = kolik sekund uběhlo od přijetí tohoto `RESP` (měřeno `esp_timer` v témže cyklu, nahrává se hned po synchronizaci, takže je to desítky sekund).
-2. Server spočítá `boot_unix = server_now − anchor_ago_s − uptime_s`.
-3. Slot `seq` skončil v `boot_unix + seq × 600`.
+1. Panel se zeptá uzlů, pošle data na server a v odpovědi dostane `server_unix` (spolu s `ack`).
+2. Server bere nejnovější slot (`last_seq`, tedy `first_seq + počet − 1`) jako aktuální a starší sloty podepíše po 10 minutách dozadu:
+   `ts(seq) = floor10(server_now) − (last_seq − seq) × 600`, kde `floor10` zaokrouhlí dolů na 10 minut (`:00`, `:10`, `:20` ...).
+3. Panel nastaví systémový čas (`settimeofday`) a **stejným pravidlem** spočítá popisky osy grafu (např. `−6 h` a pod tím `7:20`). Server i panel tak vychází ze stejného času a stejné mřížky.
 
-> **Mezera ve specifikaci (`common`):** říká, že sloty jsou po 10 min a číslují se od 1, ale ne kdy přesně se slot uzavírá. Vzorec výše předpokládá, že slot č. k se uzavírá při uptime `k × 600 s`. Pokud to uzel dělá jinak, bude čas slotů posunutý nejvýš o jeden slot (10 min). Přesněji to jde jen doplněním jedné věty do `common` (změna sdíleného kontraktu, tedy přes PR).
+Přesnost je nejvýš jeden slot (10 min): nejnovější uzavřený slot skončil před 0 až 10 minutami, ne přesně "teď". Pro analýzu po hodinách to nevadí. Specifikace v `common` nic nepřidává a nic se v ní měnit nemusí.
 
-Chyba je zhruba v řádu sekund (rozlišení `uptime_s`, latence, drift krystalu). V odpovědi server vrací `server_unix`. Panel z něj může nastavit systémový čas (`settimeofday`), čímž se vyřeší i TODO "Čas" výše. Jestli čas přežije deep sleep, ověřit.
+Co z toho plyne pro panel:
+- Do prvního úspěšného nahrání panel čas nezná. **Proto nahrát hned v prvním cyklu po zapnutí** (RTC počítadla jsou po zapnutí nulová), ne až za 6 h.
+- Popisky osy dávají smysl jen s platným časem. Bez něj nechat jen relativní osu ze zadání (`−24 h … teď`).
+- Neověřeno: jestli čas přežije deep sleep a jak moc driftuje za 6 h (závisí na zdroji RTC hodin). Pro popisky po 10 minutách by měla stačit i odchylka v řádu minut, ale změřit. Případně synchronizovat častěji.
 
 ### Struktury zpráv
 
@@ -120,8 +124,6 @@ Hlavičky: `Authorization: Bearer <INGEST_TOKEN>`, `Content-Type: application/js
     {
       "node_id": 1,
       "boot_id": "A1B2C3D4",
-      "uptime_s": 300660,
-      "anchor_ago_s": 42,
       "rssi": -61,
       "err": 0,
       "last": { "co2": 1234, "t_x100": 2345, "rh_x100": 4567, "d15": 180, "age_s": 3 },
@@ -138,11 +140,10 @@ Hlavičky: `Authorization: Bearer <INGEST_TOKEN>`, `Content-Type: application/js
 | `team` | `LET_TEAM_ID`, aby se data týmů nemíchala |
 | `panel.*` | stav panelu: `battery_*` z ADC, `exch_*` počítadla z RTC, `fw` = zkrácený git hash (nepovinné) |
 | `nodes[].boot_id` | hex `RESP.boot_id`, 8 znaků |
-| `nodes[].uptime_s`, `anchor_ago_s` | viz "Čas slotů" |
 | `nodes[].rssi` | `recv_data.RSSI` [dBm] |
 | `nodes[].err` | `RESP.err_flags` |
 | `nodes[].last` | poslední měření, jen když uzel odpověděl (`recv_data.valid`). Jednotky jako v protokolu (`t_x100`, `rh_x100`, `d15` = `co2_delta_15m`). |
-| `nodes[].hist.first_seq` | `seq` první hodnoty v poli |
+| `nodes[].hist.first_seq` | `seq` první hodnoty v poli. Nejnovější je `first_seq + počet − 1` (`last_seq`). |
 | `nodes[].hist.co2` | 10min průměry [ppm] za sebou, `0` = slot bez platného měření (stejně jako v protokolu). Jen sloty, které ještě nejsou potvrzené (viz `ack`). |
 | `nodes[].online` | `false` = uzel neodpověděl, pak jsou ostatní pole uzlu vynechána |
 
@@ -180,11 +181,6 @@ Pro analýzu (bod 9 zadání). Vrací `ts,node_id,boot_id,seq,co2`. Chráněný 
 ### Schéma D1 (návrh)
 
 ```sql
-CREATE TABLE boots (
-  team INTEGER NOT NULL, node_id INTEGER NOT NULL, boot_id TEXT NOT NULL,
-  boot_unix INTEGER NOT NULL, first_seen INTEGER NOT NULL,
-  PRIMARY KEY (team, node_id, boot_id)
-);
 CREATE TABLE samples (
   team INTEGER NOT NULL, node_id INTEGER NOT NULL, boot_id TEXT NOT NULL,
   seq INTEGER NOT NULL, ts INTEGER NOT NULL,
@@ -204,7 +200,7 @@ CREATE TABLE node_status (
 );
 ```
 
-`boots.boot_unix` se zapíše při prvním nahrání daného `boot_id` a dál se nemění. Čas `ts` ve `samples` se z něj dopočítá při vkládání.
+Čas `ts` ve `samples` se dopočítá při vkládání podle pravidla v kapitole o čase. Po restartu uzlu (nové `boot_id`) začíná nová řada. Kdy proběhl, je poznat podle mezery v časech.
 
 ### Plán pro firmware panelu
 
@@ -226,12 +222,12 @@ Navrhuji složku `cloud/` v kořeni repa (TypeScript Worker, `wrangler.toml`, `s
 
 ### TODO (cloud)
 
-- [ ] Rozhodnout, jestli doplnit do `common`, kdy se slot uzavírá (viz "Čas"), nebo nechat chybu času do 10 min.
+- [ ] Nahrát hned v prvním cyklu po zapnutí (kvůli času) a v dashboardu doplnit popisky osy (`−6 h` + čas), když je čas platný.
 - [ ] IoT síť v učebnách: zabezpečení, registrace MAC, přístup ven na 443.
 - [ ] Vytvořit D1 databázi a Worker, nasadit schéma.
 - [ ] Napsat `/v1/ingest`, `/v1/export` a otestovat přes `curl` se syntetickými daty (bez hardwaru).
 - [ ] `cloud_uploader` + `secrets.example.hpp` + zapojení do `main.cpp`.
-- [ ] Ověřit, jestli čas přežije deep sleep, a jestli je `dashboard.end()` bezpečné volat dvakrát.
+- [ ] Ověřit, jestli čas přežije deep sleep a jak driftuje za 6 h, a jestli je `dashboard.end()` bezpečné volat dvakrát.
 - [ ] Změřit odběr nahrání a upravit `kUploadEveryCycles`.
 - [ ] Změřit paměť (halda) při TLS spojení.
 - [ ] Doplnit do dokumentace pro hodnocení (energetická bilance, popis protokolu cloudu).
