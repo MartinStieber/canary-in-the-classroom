@@ -1,0 +1,974 @@
+// Dashboard: načtení dat, filtr rozsahu, vykreslení sekcí.
+
+import { AuthError, captureTokenFromUrl, download, getJson, getToken, setToken } from "./api.js";
+import { AirField } from "./air.js";
+import { Canary, canaryIcon } from "./canary.js";
+import { LineChart, sparkline } from "./chart.js";
+import { insights, points, roomStats, weekProfile, VENT_DROP_PPM } from "./stats.js";
+import {
+  $, CATEGORY_LABEL, CATEGORY_RANK, CO2_LIMIT, CO2_WARN, DAY, HOUR, SLOT_S, WD_ABBR, WD_LONG,
+  category, dateInputToUnix, decodeErr, fmt1, fmtAgo, fmtDate, fmtDateTime, fmtDay, fmtDuration,
+  fmtInt, fmtPct, fmtTime, h, local, reducedMotion, signal, unixToDateInput,
+} from "./util.js";
+
+const ROOM_IDS = [1, 2, 3];
+const roomColor = (id) => `var(--room-${id})`;
+const POLL_MS = 120_000;
+
+let canary = null; // vytvoří se dole, po načtení stránky
+
+const S = {
+  summary: null,
+  series: null,
+  spark: null,
+  status: null,
+  range: "7d",
+  custom: null, // { from, to } z kalendáře nebo přiblížení
+  beforeZoom: null,
+  school: false,
+  visible: new Set(ROOM_IDS),
+  heatRoom: null,
+  events: "episodes",
+  snippet: "python",
+  highlight: null,
+};
+
+// ------------------------------------------------------------ stav v URL
+
+function readUrl() {
+  const q = new URLSearchParams(location.search);
+  const r = q.get("r");
+  if (["1d", "7d", "30d", "all"].includes(r)) S.range = r;
+  const from = Number(q.get("from")), to = Number(q.get("to"));
+  if (from && to && to > from) { S.range = "custom"; S.custom = { from, to }; }
+  S.school = q.get("school") === "1";
+  const rooms = q.get("rooms");
+  if (rooms) {
+    const ids = rooms.split(",").map(Number).filter((n) => ROOM_IDS.includes(n));
+    if (ids.length) S.visible = new Set(ids);
+  }
+}
+
+function writeUrl() {
+  const q = new URLSearchParams();
+  if (S.range === "custom" && S.custom) { q.set("from", S.custom.from); q.set("to", S.custom.to); }
+  else if (S.range !== "7d") q.set("r", S.range);
+  if (S.school) q.set("school", "1");
+  if (S.visible.size !== ROOM_IDS.length) q.set("rooms", [...S.visible].join(","));
+  const s = q.toString();
+  history.replaceState(null, "", `${location.pathname}${s ? `?${s}` : ""}${location.hash}`);
+}
+
+// --------------------------------------------------------------- odvozené
+
+const now = () => S.summary?.server_unix ?? Math.floor(Date.now() / 1000);
+const lastUpload = () => S.summary?.panel?.received ?? null;
+const roomName = (id) => S.summary?.rooms.find((r) => r.node_id === id)?.name ?? `Učebna ${id}`;
+
+function firstSampleTs() {
+  const ts = S.summary?.rooms.map((r) => r.first_sample_ts).filter(Boolean) ?? [];
+  return ts.length ? Math.min(...ts) : null;
+}
+
+/** Rozsah pro graf a analýzu. */
+function currentRange() {
+  const t = now();
+  if (S.range === "custom" && S.custom) return S.custom;
+  if (S.range === "1d") return { from: t - DAY, to: t };
+  if (S.range === "30d") return { from: t - 30 * DAY, to: t };
+  if (S.range === "all") return { from: (firstSampleTs() ?? t - 30 * DAY) - SLOT_S, to: t };
+  return { from: t - 7 * DAY, to: t };
+}
+
+/** Stav učebny podle posledních dat (stejné kategorie jako e-ink panel). */
+function roomState(room) {
+  const st = room.status;
+  const last = room.last_sample;
+  const up = lastUpload();
+  const offline = st && !st.online;
+  const fresh = last && up && up - last.ts < 2 * HOUR;
+  const errs = decodeErr(st?.err).filter((e) => e.serious);
+  const co2 = !offline && fresh && !errs.length ? last.co2 : null;
+  return {
+    co2,
+    cat: category(co2),
+    at: fresh && !offline ? last.ts : null,
+    offline,
+    errs,
+    neverSeen: !st,
+  };
+}
+
+// ------------------------------------------------------------- načítání
+
+async function loadSummary() {
+  S.summary = await getJson("/v1/summary");
+}
+
+async function loadSeries() {
+  const { from, to } = currentRange();
+  const t = now();
+  const [series, spark] = await Promise.all([
+    getJson("/v1/series", { from, to }),
+    // Graf v kartě: 24 h před posledním nahráním.
+    getJson("/v1/series", { from: (lastUpload() ?? t) - DAY - SLOT_S, to: t }),
+  ]);
+  S.series = series;
+  S.spark = spark;
+}
+
+async function loadStatus() {
+  S.status = await getJson("/v1/status", { from: now() - 30 * DAY, to: now() + 60 });
+}
+
+async function loadAll() {
+  document.body.classList.add("loading");
+  try {
+    await loadSummary();
+    await Promise.all([loadSeries(), loadStatus()]);
+    renderAll();
+  } catch (e) {
+    handleError(e);
+  } finally {
+    document.body.classList.remove("loading");
+  }
+}
+
+async function reloadRange() {
+  writeUrl();
+  document.body.classList.add("loading");
+  try {
+    const { from, to } = currentRange();
+    S.series = await getJson("/v1/series", { from, to });
+    renderFilters();
+    renderChart();
+    renderAnalysis();
+    renderExportRange();
+  } catch (e) {
+    handleError(e);
+  } finally {
+    document.body.classList.remove("loading");
+  }
+}
+
+async function poll() {
+  if (document.hidden) return;
+  try {
+    const before = lastUpload();
+    await loadSummary();
+    if (lastUpload() !== before) {
+      await Promise.all([loadSeries(), loadStatus()]);
+      renderAll();
+    } else {
+      renderFreshness();
+      renderRoomsFooter();
+    }
+  } catch (e) {
+    handleError(e);
+  }
+}
+
+function handleError(e) {
+  if (e instanceof AuthError) return showLogin(!!getToken());
+  console.error(e);
+  $("#freshness").dataset.state = "error";
+  $(".freshness-text").textContent = "Server neodpovídá, zkusím to znovu";
+}
+
+// ---------------------------------------------------------------- login
+
+function showLogin(hadToken) {
+  const dlg = $("#login");
+  $("#login-bird").replaceChildren(canaryIcon("sleep", 72));
+  $("#login-error").textContent = hadToken ? "Uložený token neplatí." : "";
+  if (!dlg.open) dlg.showModal();
+}
+
+$("#login-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  setToken($("#login-token").value.trim());
+  try {
+    await loadSummary();
+    $("#login").close();
+    loadAll();
+  } catch (err) {
+    $("#login-error").textContent = err instanceof AuthError ? "Token nesedí." : "Server neodpovídá.";
+  }
+});
+
+// ------------------------------------------------------------- hlavička
+
+function renderFreshness() {
+  const el = $("#freshness");
+  const text = $(".freshness-text");
+  const up = lastUpload();
+  const interval = S.summary?.upload_interval_s ?? 6 * HOUR;
+  if (!up) {
+    el.dataset.state = "none";
+    text.textContent = "Panel se zatím neozval";
+    return;
+  }
+  const age = now() - up;
+  if (age <= interval * 1.25) {
+    el.dataset.state = "ok";
+    text.textContent = `Data z panelu ${fmtAgo(up, now())}`;
+  } else if (age <= DAY) {
+    el.dataset.state = "late";
+    text.textContent = `Panel se neozval ${fmtDuration(age / 60)} (čeká se po ${interval / HOUR} h)`;
+  } else {
+    el.dataset.state = "lost";
+    text.textContent = `Panel mlčí ${fmtDuration(age / 60)}: uzly drží jen 24 h, data se ztrácejí`;
+  }
+  el.title = `Poslední nahrání: ${fmtDateTime(up, now())}`;
+}
+
+// --------------------------------------------------------------- přehled
+
+let airFields = new Map();
+
+function renderHero() {
+  const lead = $("#hero-lead");
+  const rooms = S.summary.rooms.map((r) => ({ ...r, st: roomState(r) }));
+  const up = lastUpload();
+
+  if (!S.summary.uploads.count) {
+    lead.replaceChildren(
+      "Zatím tu nejsou žádná data. Jakmile panel poprvé nahraje měření, objeví se tady. ",
+      h("span.muted", "Pro vývoj: "), h("code", "npm run db:demo"), " nebo ", h("code", "npm run simulate"), ".",
+    );
+    canary?.setMood("sleep", "Zzz… zatím nemám co hlídat.");
+    return;
+  }
+
+  const measured = rooms.filter((r) => r.st.co2 != null);
+  const bad = measured.filter((r) => r.st.cat === "warn" || r.st.cat === "limit").sort((a, b) => b.st.co2 - a.st.co2);
+  const okCount = measured.length - bad.length;
+  const when = measured.length ? Math.max(...measured.map((r) => r.st.at)) : up;
+  const parts = [`Poslední měření je z ${fmtDateTime(when, now())}. `];
+
+  if (!measured.length) parts.push("Žádná učebna teď neposílá platná data.");
+  else if (!bad.length) parts.push(measured.length === rooms.length ? "Ve všech učebnách se dobře dýchá." : `Ve ${okCount} z ${rooms.length} učeben se dobře dýchá, zbytek je bez dat.`);
+  else {
+    if (okCount) parts.push(`${okCount === 1 ? "V jedné učebně" : `Ve ${okCount} učebnách`} je vzduch v pořádku. `);
+    for (const r of bad) {
+      parts.push(h("strong", r.name), " ", h(`span.pill.pill-${r.st.cat}`, CATEGORY_LABEL[r.st.cat]), ` (${fmtInt(r.st.co2)} ppm). `);
+    }
+  }
+  lead.replaceChildren(...parts);
+
+  // Nálada kanárka.
+  const stale = now() - up > DAY;
+  const worst = bad[0];
+  if (stale || !measured.length) canary?.setMood("sleep", "Zzz… nemám čerstvá data z panelu.");
+  else if (worst?.st.cat === "limit") canary?.setMood("limit", `Uf! ${worst.name}: ${fmtInt(worst.st.co2)} ppm. Otevřete okno!`);
+  else if (worst) canary?.setMood("warn", `${worst.name} by potřebovala vyvětrat (${fmtInt(worst.st.co2)} ppm).`);
+  else canary?.setMood("happy", "Všude se dobře dýchá. Pípám spokojeně.");
+}
+
+function countUp(el, value) {
+  const prev = Number(el.dataset.value);
+  el.dataset.value = value ?? "";
+  if (value == null) return void (el.textContent = "–");
+  if (!Number.isFinite(prev) || reducedMotion() || prev === value) return void (el.textContent = fmtInt(value));
+  const t0 = performance.now();
+  const step = (t) => {
+    const k = Math.min(1, (t - t0) / 700);
+    const e = 1 - (1 - k) ** 3;
+    el.textContent = fmtInt(prev + (value - prev) * e);
+    if (k < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
+function signalIcon(rssi) {
+  const s = signal(rssi);
+  return h("span.signal", { title: rssi ? `${rssi} dBm` : "neznámý" },
+    h("svg", { viewBox: "0 0 16 12", "aria-hidden": "true" },
+      ...[0, 1, 2, 3].map((i) => h("rect", { x: i * 4, y: 9 - i * 3, width: 3, height: 3 + i * 3, rx: 0.6, class: i < s.bars ? "on" : "off" })),
+    ),
+    h("span", s.label),
+  );
+}
+
+function renderRooms() {
+  const wrap = $("#rooms");
+  const t = now();
+  for (const room of S.summary.rooms) {
+    const id = room.node_id;
+    const st = roomState(room);
+    let card = wrap.querySelector(`[data-node="${id}"]`);
+    if (!card) {
+      const canvas = h("canvas.air", { "aria-hidden": "true" });
+      card = h("article.room", { "data-node": id, "aria-labelledby": `room-name-${id}` },
+        canvas,
+        h("header.room-head",
+          h("h3.room-name", { id: `room-name-${id}` }),
+          h("span.room-pill"),
+        ),
+        h("div.room-big",
+          h("span.room-num"),
+          h("span.room-unit", "ppm CO₂"),
+          h("span.room-trend"),
+        ),
+        h("div.room-spark"),
+        h("dl.room-meta"),
+        h("div.room-errs"),
+        h("footer.room-foot",
+          h("span.room-when"),
+          h("button.room-focus", { type: "button", onclick: () => focusRoom(id) }, "V grafu →"),
+        ),
+      );
+      wrap.append(card);
+      airFields.set(id, new AirField(canvas));
+    }
+
+    card.dataset.cat = st.cat;
+    card.querySelector(".room-name").textContent = room.name;
+    const pill = card.querySelector(".room-pill");
+    pill.textContent = st.offline ? "Odpojeno" : st.errs.length ? "Chyba čidla" : CATEGORY_LABEL[st.cat];
+    countUp(card.querySelector(".room-num"), st.co2);
+
+    const s = room.status;
+    const trend = card.querySelector(".room-trend");
+    trend.replaceChildren();
+    if (st.co2 != null && s?.d15 != null) {
+      const d = s.d15;
+      const arrow = d > 30 ? "↑" : d < -30 ? "↓" : "→";
+      trend.append(h("span.arrow", arrow), `${d > 0 ? "+" : ""}${fmtInt(d)} za 15 min`);
+      trend.title = "Změna CO₂ za 15 minut v době nahrání";
+    }
+
+    // Graf posledních 24 h.
+    const sp = card.querySelector(".room-spark");
+    const end = lastUpload() ?? t;
+    sp.replaceChildren(
+      sparkline(S.spark?.nodes[id], { from: end - DAY, to: end, color: roomColor(id) }),
+      h("div.spark-axis", h("span", "−24 h"), h("span", `${fmtTime(end)}`)),
+    );
+
+    const meta = card.querySelector(".room-meta");
+    const online = s?.online;
+    meta.replaceChildren(
+      h("div", h("dt", "Teplota"), h("dd", online && s.t_x100 != null ? `${fmt1(s.t_x100 / 100)} °C` : "–")),
+      h("div", h("dt", "Vlhkost"), h("dd", online && s.rh_x100 != null ? `${fmtInt(s.rh_x100 / 100)} %` : "–")),
+      h("div", h("dt", "Signál"), h("dd", online ? signalIcon(s.rssi) : "–")),
+    );
+
+    const errs = card.querySelector(".room-errs");
+    errs.replaceChildren(...decodeErr(s?.err).map((e) => h(`span.chip${e.serious ? ".chip-bad" : ""}`, e.label)));
+
+    airFields.get(id)?.set(st.co2);
+  }
+  renderRoomsFooter();
+}
+
+function renderRoomsFooter() {
+  for (const room of S.summary.rooms) {
+    const card = $(`#rooms [data-node="${room.node_id}"]`);
+    if (!card) continue;
+    const st = roomState(room);
+    const when = card.querySelector(".room-when");
+    if (st.at) when.textContent = `stav k ${fmtDateTime(st.at, now())} · ${fmtAgo(st.at, now())}`;
+    else if (room.last_online) when.textContent = `naposledy viděn ${fmtDateTime(room.last_online, now())}`;
+    else when.textContent = st.neverSeen ? "uzel se zatím neozval" : "bez platného měření";
+  }
+  const up = lastUpload();
+  $("#rooms-note").textContent = up
+    ? `Panel posílá data dávkově, naposledy ${fmtDateTime(up, now())}. Hodnoty v kartách jsou z poslední dávky, živý stav ukazuje e-ink panel ve třídě.`
+    : "";
+}
+
+function focusRoom(id) {
+  S.visible = new Set([id]);
+  S.heatRoom = id;
+  writeUrl();
+  renderFilters();
+  renderChart();
+  renderAnalysis();
+  $("#prubeh").scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth" });
+}
+
+// ---------------------------------------------------------------- filtry
+
+function renderFilters() {
+  for (const b of document.querySelectorAll("#range-seg button")) {
+    const on = b.dataset.range === S.range;
+    b.setAttribute("aria-checked", on);
+    b.classList.toggle("active", on);
+  }
+  const { from, to } = currentRange();
+  $("#date-from").value = unixToDateInput(from);
+  $("#date-to").value = unixToDateInput(to);
+  $("#date-to").max = unixToDateInput(now());
+  $("#school-only").checked = S.school;
+  $("#zoom-reset").hidden = !S.beforeZoom;
+
+  const chips = $("#room-chips");
+  chips.replaceChildren(...ROOM_IDS.map((id) =>
+    h("button.chip-toggle", {
+      type: "button", "aria-pressed": S.visible.has(id),
+      onclick: () => {
+        if (S.visible.has(id) && S.visible.size === 1) S.visible = new Set(ROOM_IDS);
+        else if (S.visible.has(id)) S.visible.delete(id);
+        else S.visible.add(id);
+        writeUrl(); renderFilters(); renderChart(); renderAnalysis();
+      },
+    }, h("span.key", { style: `background: ${roomColor(id)}` }), roomName(id)),
+  ));
+}
+
+for (const b of document.querySelectorAll("#range-seg button")) {
+  b.addEventListener("click", () => {
+    S.range = b.dataset.range;
+    S.custom = null;
+    S.beforeZoom = null;
+    S.highlight = null;
+    reloadRange();
+  });
+}
+for (const id of ["#date-from", "#date-to"]) {
+  $(id).addEventListener("change", () => {
+    const from = dateInputToUnix($("#date-from").value);
+    const to = Math.min(now(), dateInputToUnix($("#date-to").value, true) ?? now());
+    if (from == null || to <= from) return;
+    S.range = "custom";
+    S.custom = { from, to };
+    S.beforeZoom = null;
+    reloadRange();
+  });
+}
+$("#school-only").addEventListener("change", (e) => {
+  S.school = e.target.checked;
+  writeUrl();
+  renderAnalysis();
+  renderChart();
+});
+
+function zoomTo(from, to, highlight = null) {
+  if (!S.beforeZoom) S.beforeZoom = { range: S.range, custom: S.custom };
+  S.range = "custom";
+  S.custom = { from: Math.max(from, (firstSampleTs() ?? from) - SLOT_S), to: Math.min(to, now()) };
+  S.highlight = highlight;
+  reloadRange();
+}
+$("#zoom-reset").addEventListener("click", resetZoom);
+function resetZoom() {
+  if (!S.beforeZoom) return;
+  S.range = S.beforeZoom.range;
+  S.custom = S.beforeZoom.custom;
+  S.beforeZoom = null;
+  S.highlight = null;
+  reloadRange();
+}
+
+// ----------------------------------------------------------------- graf
+
+let mainChart;
+
+function visibleSeries(src) {
+  return [...S.visible].sort().map((id) => {
+    const s = src?.nodes[id] ?? { t: [], v: [] };
+    if (!S.school) return { id, name: roomName(id), color: roomColor(id), t: s.t, v: s.v };
+    // Mimo vyučování jen vynechat (čára se v mezerách přeruší).
+    const pts = points(s, -Infinity, Infinity, true);
+    return { id, name: roomName(id), color: roomColor(id), t: pts.map((p) => p.t), v: pts.map((p) => p.v) };
+  });
+}
+
+function renderChart() {
+  const { from, to } = currentRange();
+  mainChart ??= new LineChart($("#main-chart"), {
+    height: 360,
+    unit: "ppm",
+    format: fmtInt,
+    brush: true,
+    ariaLabel: "Průběh CO₂ v učebnách",
+    bands: [{ from: CO2_WARN, to: CO2_LIMIT, kind: "warn" }, { from: CO2_LIMIT, to: 1e9, kind: "limit" }],
+    lines: [{ value: CO2_WARN, label: `${CO2_WARN} vyvětrat`, kind: "warn" }, { value: CO2_LIMIT, label: `${CO2_LIMIT} limit`, kind: "limit" }],
+    onZoom: (a, b) => zoomTo(a, b),
+    onReset: resetZoom,
+  });
+  mainChart.setData({ from, to, bucket: SLOT_S, series: visibleSeries(S.series), highlight: S.highlight });
+  $("#chart-sub").textContent = `${fmtDay(from)} – ${fmtDay(to)} · 10min průměry${S.school ? " · jen vyučování" : ""}`;
+  if (!$("#chart-table").hidden) renderChartTable();
+}
+
+$("#table-toggle").addEventListener("click", (e) => {
+  const t = $("#chart-table");
+  t.hidden = !t.hidden;
+  e.currentTarget.setAttribute("aria-expanded", !t.hidden);
+  e.currentTarget.textContent = t.hidden ? "Tabulka" : "Skrýt tabulku";
+  if (!t.hidden) renderChartTable();
+});
+
+/** Tabulka hodinových průměrů (přístupná alternativa ke grafu). */
+function renderChartTable() {
+  const series = visibleSeries(S.series);
+  const hours = new Map();
+  for (const s of series) {
+    for (let i = 0; i < s.t.length; i++) {
+      if (s.v[i] == null) continue;
+      const key = Math.floor((s.t[i] - SLOT_S / 2) / HOUR) * HOUR;
+      const row = hours.get(key) ?? {};
+      const c = (row[s.id] ??= { sum: 0, n: 0 });
+      c.sum += s.v[i]; c.n++;
+      hours.set(key, row);
+    }
+  }
+  const keys = [...hours.keys()].sort((a, b) => b - a);
+  $("#chart-table").replaceChildren(
+    h("table.stats.compact",
+      h("caption.sr", "Hodinové průměry CO₂ [ppm]"),
+      h("thead", h("tr", h("th", { scope: "col" }, "Hodina"), ...series.map((s) => h("th", { scope: "col" }, s.name)))),
+      h("tbody", ...keys.map((k) => h("tr",
+        h("th", { scope: "row" }, `${fmtDay(k)} ${local(k).h}:00`),
+        ...series.map((s) => {
+          const c = hours.get(k)[s.id];
+          const v = c ? c.sum / c.n : null;
+          return h(`td.num.cat-${category(v)}`, fmtInt(v));
+        }),
+      ))),
+    ),
+  );
+}
+
+// -------------------------------------------------------------- analýza
+
+function analysisData() {
+  const { from, to } = currentRange();
+  const dataTo = Math.min(to, lastUpload() ?? to);
+  return [...S.visible].sort().map((id) => {
+    const room = S.summary.rooms.find((r) => r.node_id === id);
+    const pts = points(S.series?.nodes[id], from, to, S.school);
+    return {
+      id,
+      name: roomName(id),
+      stats: roomStats(pts, { from, to: dataTo, firstTs: room?.first_sample_ts, school: S.school }),
+      profile: weekProfile(pts),
+    };
+  });
+}
+
+function renderAnalysis() {
+  const rooms = analysisData();
+  const { from, to } = currentRange();
+  $("#analysis-sub").textContent = `${fmtDay(from)} – ${fmtDay(to)}${S.school ? " · jen vyučování (po–pá 7:30–15:30)" : " · celý den"}`;
+  renderInsights(rooms);
+  renderStatsTable(rooms);
+  renderShares(rooms);
+  renderEvents(rooms);
+  renderHeatmap(rooms);
+}
+
+function renderInsights(rooms) {
+  const items = insights(rooms, { school: S.school });
+  const icon = { limit: "!", ok: "✓", episode: "↑", vent: "↓", gap: "…" };
+  $("#insights").replaceChildren(...items.map((it) =>
+    h(`div.insight.insight-${it.kind}`,
+      h("span.insight-icon", { "aria-hidden": "true" }, icon[it.kind]),
+      h("p", h("strong", it.room), " ", it.text,
+        it.at ? h("button.link-btn", { type: "button", onclick: () => zoomTo(it.at.start - 3 * HOUR, it.at.end + 3 * HOUR, { from: it.at.start, to: it.at.end }) }, " ukázat") : null),
+    ),
+  ));
+}
+
+function renderStatsTable(rooms) {
+  const rows = [
+    ["Průměr", (s) => `${fmtInt(s.mean)} ppm`],
+    ["Medián", (s) => `${fmtInt(s.median)} ppm`],
+    ["95. percentil", (s) => `${fmtInt(s.p95)} ppm`, "Hodnota, pod kterou je 95 % měření"],
+    ["Maximum", (s) => (s.max == null ? "–" : h("span", `${fmtInt(s.max)} ppm `, h("small.muted", fmtDateTime(s.maxT, now()))))],
+    [`Čas nad ${CO2_WARN} ppm`, (s) => fmtDuration(s.minutesWarnOrMore), null, (s) => (s.minutesWarnOrMore > 0 ? "warn" : "")],
+    [`Čas nad ${CO2_LIMIT} ppm`, (s) => fmtDuration(s.minutesLimit), null, (s) => (s.minutesLimit > 0 ? "limit" : "")],
+    [`Podíl nad ${CO2_LIMIT} ppm`, (s) => fmtPct(s.shares?.limit)],
+    ["Nejdelší úsek nad limitem", (s) => (s.longest ? fmtDuration(s.longest) : "–")],
+    ["Vyvětrání", (s) => `${s.ventilations.length}×`, `Pokles o ${VENT_DROP_PPM}+ ppm za 10 min z úrovně nad 900 ppm`],
+    ["Pokrytí daty", (s) => fmtPct(s.coverage)],
+  ];
+  $("#stats-table").replaceChildren(
+    h("thead", h("tr", h("th", { scope: "col" }, ""), ...rooms.map((r) =>
+      h("th", { scope: "col" }, h("span.key", { style: `background: ${roomColor(r.id)}` }), r.name)))),
+    h("tbody", ...rows.map(([label, fn, hint, cls]) =>
+      h("tr",
+        h("th", { scope: "row", title: hint ?? null }, label, hint ? h("span.hint-dot", { "aria-hidden": "true" }, "?") : null),
+        ...rooms.map((r) => h(`td.num${cls && cls(r.stats) ? `.cat-${cls(r.stats)}` : ""}`, r.stats.n ? fn(r.stats) : "–")),
+      ),
+    )),
+  );
+}
+
+function renderShares(rooms) {
+  const cats = [["ok", `pod ${CO2_WARN}`], ["warn", `${CO2_WARN}–${CO2_LIMIT}`], ["limit", `nad ${CO2_LIMIT}`]];
+  $("#shares").replaceChildren(
+    h("div.legend", ...cats.map(([c, l]) => h("span.legend-item", h(`span.swatch.swatch-${c}`), `${l} ppm`))),
+    ...rooms.map((r) => {
+      const sh = r.stats.shares;
+      return h("div.share-row",
+        h("div.share-name", h("span.key", { style: `background: ${roomColor(r.id)}` }), r.name),
+        sh
+          ? h("div.share-bar", { role: "img", "aria-label": cats.map(([c, l]) => `${l} ppm ${fmtPct(sh[c])}`).join(", ") },
+            ...cats.filter(([c]) => sh[c] > 0).map(([c, l]) =>
+              h(`span.seg-${c}`, { style: `flex-grow: ${sh[c]}`, title: `${l} ppm: ${fmtPct(sh[c])} (${fmtDuration((sh[c] * r.stats.n * SLOT_S) / 60)})` },
+                sh[c] >= 0.08 ? fmtPct(sh[c]) : "")))
+          : h("div.share-bar.empty", "bez dat"),
+      );
+    }),
+  );
+}
+
+$("#events-seg").addEventListener("click", (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  S.events = b.dataset.ev;
+  for (const x of e.currentTarget.querySelectorAll("button")) x.setAttribute("aria-selected", x === b);
+  renderEvents(analysisData());
+});
+
+function renderEvents(rooms) {
+  const el = $("#events");
+  const list = rooms.flatMap((r) =>
+    S.events === "episodes"
+      ? r.stats.episodes.map((e) => ({ r, t: e.start, end: e.end, main: `${fmtDuration(e.minutes)}`, sub: `špička ${fmtInt(e.peak)} ppm`, sev: e.peak }))
+      : r.stats.ventilations.map((v) => ({ r, t: v.t, end: v.end, main: `−${fmtInt(v.drop)} ppm`, sub: `${fmtInt(v.from)} → ${fmtInt(v.to)} ppm za ${fmtDuration(v.minutes)}`, sev: v.drop })),
+  ).sort((a, b) => b.t - a.t);
+
+  if (!list.length) {
+    el.replaceChildren(h("p.empty-note", S.events === "episodes" ? `V rozsahu nebyla žádná učebna nad ${CO2_LIMIT} ppm. 🎉` : "V rozsahu nejsou žádné prudké poklesy CO₂."));
+    return;
+  }
+  el.replaceChildren(
+    h("ol.events",
+      ...list.slice(0, 40).map((it) =>
+        h("li",
+          h("button.event", {
+            type: "button",
+            title: "Ukázat v grafu",
+            onclick: () => { zoomTo(it.t - 3 * HOUR, it.end + 3 * HOUR, { from: it.t, to: it.end }); $("#prubeh").scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth" }); },
+          },
+          h("span.key", { style: `background: ${roomColor(it.r.id)}` }),
+          h("span.event-when", `${fmtDay(it.t)} ${fmtTime(it.t)}`),
+          h("span.event-room", it.r.name),
+          h("strong.event-main", it.main),
+          h("span.event-sub", it.sub)),
+        ),
+      ),
+    ),
+    ...(list.length > 40 ? [h("p.note", `Zobrazeno posledních 40 z ${list.length}.`)] : []),
+  );
+}
+
+const HEAT_STEPS = [600, 800, 1000, 1200, 1500, 2000];
+function heatClass(v) {
+  if (v == null) return "h-none";
+  let i = 0;
+  while (i < HEAT_STEPS.length && v >= HEAT_STEPS[i]) i++;
+  return `h-${i}`;
+}
+
+function renderHeatmap(rooms) {
+  if (!rooms.length) return;
+  if (!rooms.some((r) => r.id === S.heatRoom)) {
+    S.heatRoom = [...rooms].sort((a, b) => (b.stats.mean ?? 0) - (a.stats.mean ?? 0))[0].id;
+  }
+  $("#heat-seg").replaceChildren(...rooms.map((r) =>
+    h("button", {
+      type: "button", role: "radio", "aria-checked": r.id === S.heatRoom, class: r.id === S.heatRoom ? "active" : null,
+      onclick: () => { S.heatRoom = r.id; renderHeatmap(analysisData()); },
+    }, r.name),
+  ));
+
+  const room = rooms.find((r) => r.id === S.heatRoom);
+  const cells = room.profile;
+  const hoursWithData = cells.filter((c) => c.n).map((c) => c.h);
+  const h0 = hoursWithData.length ? Math.max(0, Math.min(...hoursWithData, 6)) : 6;
+  const h1 = hoursWithData.length ? Math.min(23, Math.max(...hoursWithData, 17)) : 17;
+  const hours = Array.from({ length: h1 - h0 + 1 }, (_, i) => h0 + i);
+  const days = [1, 2, 3, 4, 5, 6, 7];
+
+  const grid = h("div.heat", { role: "table", "aria-label": `Týdenní profil CO₂, ${room.name}`, style: `--cols: ${hours.length}` },
+    h("div.heat-row.heat-hours", { role: "row" }, h("span", { role: "columnheader" }), ...hours.map((x) => h("span", { role: "columnheader" }, x % 2 === 0 ? `${x}` : ""))),
+    ...days.map((wd) =>
+      h("div.heat-row", { role: "row" },
+        h("span.heat-day", { role: "rowheader" }, WD_ABBR[wd]),
+        ...hours.map((hr) => {
+          const c = cells.find((x) => x.wd === wd && x.h === hr);
+          const label = c.n ? `${WD_LONG[wd]} ${hr}:00–${hr + 1}:00 · průměr ${fmtInt(c.mean)} ppm · ${c.n} měření` : `${WD_LONG[wd]} ${hr}:00 · bez dat`;
+          return h(`span.heat-cell.${heatClass(c.mean)}`, { role: "cell", tabindex: c.n ? "0" : null, title: label, "aria-label": label, "data-v": c.n ? Math.round(c.mean) : "" });
+        }),
+      ),
+    ),
+  );
+  const legend = h("div.heat-legend",
+    h("span.muted", "ppm"),
+    ...["<600", "600", "800", "1000", "1200", "1500", "2000+"].map((l, i) => h("span.heat-key", h(`span.heat-cell.h-${i}`), l)),
+    h("span.heat-key", h("span.heat-cell.h-none"), "bez dat"),
+  );
+  $("#heatmap").replaceChildren(grid, legend);
+}
+
+// Hodnota buňky při najetí / fokusu (tooltip se sdílí).
+const heatTip = h("div.chart-tip.heat-tip");
+document.body.append(heatTip);
+for (const ev of ["pointerover", "focusin"]) {
+  $("#heatmap").addEventListener(ev, (e) => {
+    const c = e.target.closest(".heat-cell[aria-label]");
+    if (!c || !c.closest(".heat")) return heatTip.classList.remove("visible");
+    const r = c.getBoundingClientRect();
+    heatTip.textContent = c.getAttribute("aria-label");
+    heatTip.classList.add("visible");
+    heatTip.style.left = `${Math.min(innerWidth - heatTip.offsetWidth - 8, r.left + scrollX)}px`;
+    heatTip.style.top = `${r.top + scrollY - heatTip.offsetHeight - 8}px`;
+  });
+}
+for (const ev of ["pointerleave", "focusout"]) $("#heatmap").addEventListener(ev, () => heatTip.classList.remove("visible"));
+
+// --------------------------------------------------------------- systém
+
+let batteryChart;
+
+function batteryForecast(rows) {
+  // Lineární trend procent za posledních 14 dní (stačí na řádový odhad výdrže).
+  const pts = rows.filter((r) => r.battery_pct != null && r.received > now() - 14 * DAY);
+  if (pts.length < 6) return null;
+  const n = pts.length;
+  const mx = pts.reduce((s, p) => s + p.received, 0) / n;
+  const my = pts.reduce((s, p) => s + p.battery_pct, 0) / n;
+  let num = 0, den = 0;
+  for (const p of pts) { num += (p.received - mx) * (p.battery_pct - my); den += (p.received - mx) ** 2; }
+  const perDay = (num / den) * DAY;
+  if (!(perDay < -0.05)) return { perDay, days: null };
+  return { perDay, days: pts.at(-1).battery_pct / -perDay };
+}
+
+function renderSystem() {
+  const panel = S.summary.panel;
+  const rows = S.status?.panel ?? [];
+  const facts = $("#panel-facts");
+  if (!panel) {
+    facts.replaceChildren(h("p.empty-note", "Panel zatím nic nenahrál."));
+  } else {
+    const fc = batteryForecast(rows);
+    const exchTotal = (panel.exch_ok ?? 0) + (panel.exch_fail ?? 0);
+    const expectedUploads = Math.min(30 * DAY, now() - (S.summary.uploads.first ?? now())) / (S.summary.upload_interval_s || 6 * HOUR);
+    const fact = (k, v, sub) => h("div", h("dt", k), h("dd", v, sub ? h("small", sub) : null));
+    facts.replaceChildren(
+      fact("Baterie", panel.battery_pct != null ? `${panel.battery_pct} %` : "–", panel.battery_mv ? `${fmtInt(panel.battery_mv)} mV` : null),
+      fact("Odhad výdrže", fc?.days ? `~${fmtInt(fc.days)} dní` : "–", fc ? `${fmt1(fc.perDay)} %/den za 14 dní` : "málo dat"),
+      fact("Výměny s uzly", exchTotal ? fmtPct(panel.exch_ok / exchTotal) : "–", `${fmtInt(panel.exch_ok)} ok · ${fmtInt(panel.exch_fail)} chyb`),
+      fact("Nahrání (30 dní)", `${rows.length}×`, expectedUploads >= 1 ? `čekáno ~${fmtInt(expectedUploads)}` : null),
+      fact("Firmware", panel.fw ?? "–", panel.reset_reason ? `reset: ${panel.reset_reason}` : null),
+      fact("Cyklů od zapnutí", fmtInt(panel.cycle)),
+    );
+  }
+
+  const mv = rows.filter((r) => r.battery_mv != null);
+  batteryChart ??= new LineChart($("#battery-chart"), {
+    height: 200, yMin: 3300, yMax: 4300, unit: "mV", format: fmtInt, directLabels: false, gapS: 2 * DAY,
+    ariaLabel: "Napětí baterie panelu",
+    lines: [{ value: 3400, label: "3400 podpětí", kind: "limit" }, { value: 3600, label: "3600 návrat", kind: "warn" }],
+  });
+  batteryChart.setData({
+    from: now() - 30 * DAY, to: now(), bucket: S.summary.upload_interval_s,
+    series: [{ id: "bat", name: "Baterie", color: "var(--ink)", t: mv.map((r) => r.received), v: mv.map((r) => r.battery_mv) }],
+  });
+
+  // Uzly.
+  const ns = S.status?.nodes ?? [];
+  $("#nodes-table").replaceChildren(
+    h("thead", h("tr", ...["Učebna", "Naposledy online", "Dostupnost", "Signál", "Restarty", "Stav čidla"].map((x) => h("th", { scope: "col" }, x)))),
+    h("tbody", ...S.summary.rooms.map((room) => {
+      const mine = ns.filter((n) => n.node_id === room.node_id);
+      const on = mine.filter((n) => n.online);
+      const rssi = on.length ? on.reduce((s, n) => s + n.rssi, 0) / on.length : null;
+      const boots = new Set(on.map((n) => n.boot_id)).size;
+      const errs = decodeErr(room.status?.err);
+      return h("tr",
+        h("th", { scope: "row" }, h("span.key", { style: `background: ${roomColor(room.node_id)}` }), room.name),
+        h("td", room.last_online ? fmtDateTime(room.last_online, now()) : "nikdy"),
+        h("td.num", mine.length ? fmtPct(on.length / mine.length) : "–"),
+        h("td", rssi != null ? h("span", signalIcon(Math.round(rssi)), h("small.muted", ` ${fmtInt(rssi)} dBm`)) : "–"),
+        h("td.num", { title: "Počet nových boot_id za 30 dní" }, boots > 1 ? `${boots - 1}×` : "0"),
+        h("td", errs.length ? errs.map((e) => h(`span.chip${e.serious ? ".chip-bad" : ""}`, e.label)) : room.status?.online ? "v pořádku" : "–"),
+      );
+    })),
+  );
+
+  // Nahrání.
+  const last = [...rows].reverse().slice(0, 30);
+  $("#uploads-table").replaceChildren(
+    h("thead", h("tr", ...["Čas", "Od minulého", "Uzly online", "Nové sloty", "Duplicity", "Baterie"].map((x) => h("th", { scope: "col" }, x)))),
+    h("tbody", ...last.map((r, i) => {
+      const prev = last[i + 1];
+      const gap = prev ? r.received - prev.received : null;
+      const late = gap && gap > (S.summary.upload_interval_s || 6 * HOUR) * 1.5;
+      return h("tr",
+        h("td", fmtDateTime(r.received, now())),
+        h(`td.num${late ? ".cat-warn" : ""}`, gap ? fmtDuration(gap / 60) : "–"),
+        h(`td.num${r.nodes_online < 3 ? ".cat-warn" : ""}`, `${r.nodes_online ?? "–"} / 3`),
+        h("td.num", fmtInt(r.inserted)),
+        h("td.num", r.duplicates ? fmtInt(r.duplicates) : "0"),
+        h("td.num", r.battery_pct != null ? `${r.battery_pct} %` : "–"),
+      );
+    })),
+  );
+}
+
+// ---------------------------------------------------------------- export
+
+function renderExport() {
+  $("#export-rooms").replaceChildren(...ROOM_IDS.map((id) =>
+    h("label.check", h("input", { type: "checkbox", name: "ex-room", value: id, checked: true }),
+      h("span", h("span.key", { style: `background: ${roomColor(id)}` }), roomName(id))),
+  ));
+  renderExportRange();
+  renderSnippet();
+}
+
+function renderExportRange() {
+  const { from, to } = currentRange();
+  $("#ex-range-text").textContent = `(${fmtDate(from)} – ${fmtDate(to)})`;
+}
+
+$("#export-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const f = e.currentTarget;
+  const rooms = [...f.querySelectorAll("input[name=ex-room]:checked")].map((x) => x.value);
+  if (!rooms.length) return void ($("#export-status").textContent = "Vyberte aspoň jednu učebnu.");
+  const all = f.querySelector("input[name=ex-range]:checked").value === "all";
+  const { from, to } = currentRange();
+  const status = $("#export-status");
+  status.textContent = "Stahuji…";
+  try {
+    const { name, size } = await download("/v1/export", {
+      node: rooms.length === 3 ? null : rooms.join(","),
+      from: all ? 0 : from, to: all ? null : to,
+      format: f.querySelector("input[name=ex-format]:checked").value,
+      iso: $("#ex-iso").checked ? 1 : null,
+    });
+    status.textContent = `Uloženo: ${name} (${fmtInt(size / 1024)} kB)`;
+  } catch (err) {
+    status.textContent = err instanceof AuthError ? "Chybí oprávnění (token)." : "Export se nepovedl.";
+  }
+});
+
+function snippets() {
+  const origin = location.origin;
+  const open = S.summary?.public_read ?? true;
+  const auth = open ? "" : ' -H "Authorization: Bearer $READ_TOKEN"';
+  const pyAuth = open ? "" : `\n    headers={"Authorization": f"Bearer {os.environ['READ_TOKEN']}"},`;
+  return {
+    python: `import io, os, requests, pandas as pd
+
+r = requests.get(
+    "${origin}/v1/export",
+    params={"format": "csv", "iso": 1},          # node=1, from=<unix>, to=<unix>${pyAuth}
+)
+df = pd.read_csv(io.StringIO(r.text), parse_dates=["time"])
+df["time"] = df["time"].dt.tz_convert("Europe/Prague")
+
+# hodinové průměry po učebnách
+hourly = df.pivot_table(index=pd.Grouper(key="time", freq="1h"),
+                        columns="node_id", values="co2")
+print((df.co2 >= 1500).groupby(df.node_id).mean())   # podíl nad limitem`,
+    curl: `# všechny učebny, CSV s časem
+curl -o canary.csv${auth} \\
+  "${origin}/v1/export?format=csv&iso=1"
+
+# jen učebna 1 za posledních 7 dní
+curl${auth} \\
+  "${origin}/v1/export?node=1&from=$(( $(date +%s) - 7*86400 ))"`,
+    excel: `1. Stáhněte CSV tlačítkem vlevo.
+2. Data → Z textu/CSV → oddělovač „čárka“, kódování UTF-8.
+3. Místní čas z unixového sloupce ts (A):
+     =A2/86400 + DATUM(1970;1;1) + 1/24
+   (+1/24 = SEČ, v létě +2/24), formát buňky „datum a čas“.
+4. Kontingenční tabulka: řádky = čas (seskupit po hodinách),
+   sloupce = node_id, hodnoty = průměr z co2.`,
+  };
+}
+
+function renderSnippet() {
+  $("#snippet code").textContent = snippets()[S.snippet];
+  for (const b of document.querySelectorAll("#snippet-seg button")) b.setAttribute("aria-selected", b.dataset.sn === S.snippet);
+}
+$("#snippet-seg").addEventListener("click", (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  S.snippet = b.dataset.sn;
+  renderSnippet();
+});
+$("#snippet-copy").addEventListener("click", async (e) => {
+  await navigator.clipboard.writeText($("#snippet code").textContent);
+  e.currentTarget.textContent = "Zkopírováno ✓";
+  setTimeout(() => (e.currentTarget.textContent = "Kopírovat"), 1800);
+});
+
+// ------------------------------------------------------------ celkově
+
+function renderAll() {
+  renderFreshness();
+  renderHero();
+  renderRooms();
+  renderFilters();
+  renderChart();
+  renderAnalysis();
+  renderSystem();
+  renderExport();
+}
+
+// ----------------------------------------------------- motiv a kanárek
+
+function applyTheme(theme) {
+  if (theme) document.documentElement.dataset.theme = theme;
+  else delete document.documentElement.dataset.theme;
+  dispatchEvent(new Event("canary:theme"));
+}
+$("#theme-toggle").addEventListener("click", () => {
+  const dark = document.documentElement.dataset.theme
+    ? document.documentElement.dataset.theme === "dark"
+    : matchMedia("(prefers-color-scheme: dark)").matches;
+  const next = dark ? "light" : "dark";
+  localStorage.setItem("canary.theme", next);
+  applyTheme(next);
+});
+applyTheme(localStorage.getItem("canary.theme"));
+
+function perches() {
+  const out = [];
+  for (const card of document.querySelectorAll("#rooms .room")) {
+    const w = { limit: 6, warn: 4 }[card.dataset.cat] ?? 1;
+    out.push({ el: card, frac: 0.82, weight: w });
+  }
+  for (const el of document.querySelectorAll("main .card")) out.push({ el, frac: 0.9, weight: 0.6 });
+  return out;
+}
+
+$("#brand-mark").append(canaryIcon("happy", 34));
+canary = new Canary(perches);
+const birdBtn = $("#bird-toggle");
+birdBtn.setAttribute("aria-pressed", canary.enabled);
+birdBtn.addEventListener("click", () => {
+  canary.setEnabled(!canary.enabled);
+  birdBtn.setAttribute("aria-pressed", canary.enabled);
+});
+
+// Aktivní sekce v navigaci.
+const navLinks = [...document.querySelectorAll(".nav a")];
+const sectionObserver = new IntersectionObserver((entries) => {
+  for (const e of entries) {
+    if (!e.isIntersecting) continue;
+    for (const a of navLinks) {
+      if (a.getAttribute("href") === `#${e.target.id}`) a.setAttribute("aria-current", "true");
+      else a.removeAttribute("aria-current");
+    }
+  }
+}, { rootMargin: "-40% 0px -55% 0px" });
+document.querySelectorAll("main .section").forEach((s) => sectionObserver.observe(s));
+
+// ----------------------------------------------------------------- start
+
+captureTokenFromUrl();
+readUrl();
+loadAll();
+setInterval(poll, POLL_MS);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(); });

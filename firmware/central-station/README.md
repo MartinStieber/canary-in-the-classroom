@@ -134,6 +134,8 @@ Závěry:
 
 ### Struktury zpráv
 
+Konstanty (cesty, klíče, limity, HTTP kódy) jsou v [`common/cloud_proto.hpp`](../common/cloud_proto.hpp), firmware je includuje. Tato kapitola vysvětluje význam a důvody.
+
 #### `POST /v1/ingest`
 
 Hlavičky: `Authorization: Bearer <INGEST_TOKEN>`, `Content-Type: application/json`.
@@ -249,7 +251,7 @@ Zapojení do `main.cpp`: po `dashboard.refresh()` a `dashboard.end()` (napájen�
 
 ### Worker a nasazení (mimo tuto složku)
 
-Navrhuji složku `cloud/` v kořeni repa (TypeScript Worker, `wrangler.toml`, `schema.sql`). Token jako Worker secret `INGEST_TOKEN`. Worker validuje schéma, počítá `boot_unix`, dělá `INSERT OR IGNORE` a vrací `ack`.
+Složka [`firmware/server-dashboard/`](../server-dashboard/) (TypeScript Worker, `wrangler.toml`, `schema.sql`, dashboard). Token jako Worker secret `INGEST_TOKEN`. Worker validuje schéma, počítá časy slotů, dělá `INSERT OR IGNORE` a vrací `ack`.
 
 ### TODO (cloud)
 

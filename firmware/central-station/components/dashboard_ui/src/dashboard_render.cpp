@@ -89,6 +89,21 @@ void formatDateTime(char *buf, size_t n, std::uint32_t unixTime)
     snprintf(buf, n, "%d. %d. v %d:%02d", tm.tm_mday, tm.tm_mon + 1, tm.tm_hour, tm.tm_min);
 }
 
+/** Zapíše místní čas ("7:20"). */
+void formatTime(char *buf, size_t n, std::uint32_t unixTime)
+{
+    const std::time_t t = static_cast<std::time_t>(unixTime);
+    std::tm tm{};
+    localtime_r(&t, &tm);
+    snprintf(buf, n, "%d:%02d", tm.tm_hour, tm.tm_min);
+}
+
+/** true, pokud je data.nowUnix platný čas. */
+bool hasTime(const DashboardData &data)
+{
+    return data.nowUnix >= kMinValidUnixTime;
+}
+
 /** Počet svítících čárek signálu (0 až kRssiBars). */
 int signalBars(int rssiDbm)
 {
@@ -126,10 +141,17 @@ void drawLabel(epd_canvas_t *c, int x, int y, int w, int h, const char *text,
 void drawHeader(epd_canvas_t *c, const DashboardData &data)
 {
     epd_gfx_fill_rect(c, 0, 0, c->width, kHeaderH, EPD_BLACK);
-    drawLabel(c, 12, 0, 400, kHeaderH, "Kvalita vzduchu v učebnách",
-              &epd_font_inter_bold_20, EPD_WHITE, EPD_ALIGN_LEFT);
+    const char *title = "Kvalita vzduchu v učebnách";
+    drawLabel(c, 12, 0, 400, kHeaderH, title, &epd_font_inter_bold_20, EPD_WHITE, EPD_ALIGN_LEFT);
 
     char volts[16], buf[96];
+
+    /* čas aktualizace hned za nadpisem, jen se synchronizovanými hodinami */
+    if (hasTime(data)) {
+        formatDateTime(buf, sizeof(buf), data.nowUnix);
+        const int x = 12 + epd_text_width(&epd_font_inter_bold_20, title) + 14;
+        drawLabel(c, x, 0, 200, kHeaderH, buf, &epd_font_inter_regular_16, EPD_WHITE, EPD_ALIGN_LEFT);
+    }
     formatDecimal(volts, sizeof(volts), data.battery.voltageV, 2);
     snprintf(buf, sizeof(buf), "výměny %u ✓  %u ✗   baterie %s V %d %%",
              static_cast<unsigned>(data.exchanges.ok), static_cast<unsigned>(data.exchanges.failed),
@@ -279,8 +301,17 @@ void drawChartZones(epd_canvas_t *c, const Plot &p)
     epd_gfx_hline_dashed(c, p.x, warn, p.w, 6, 3, EPD_BLACK);
 }
 
-/** Osy a jejich popisky. @p labelX je levý okraj popisků svislé osy. */
-void drawChartAxes(epd_canvas_t *c, const Plot &p, int labelX)
+/** Délka slotu historie [s]; poslední slot grafu odpovídá "teď". */
+constexpr std::uint32_t kSlotSeconds = 600;
+
+/** Výška řádku popisku časové osy [px]. */
+constexpr int kAxisLabelH = 14;
+
+/**
+ * Osy a jejich popisky. @p labelX je levý okraj popisků svislé osy.
+ * @p nowUnix platný čas = pod relativní popisky časové osy přidat hodiny.
+ */
+void drawChartAxes(epd_canvas_t *c, const Plot &p, int labelX, std::uint32_t nowUnix)
 {
     const int baseY = p.y + p.h - 1;
 
@@ -300,11 +331,21 @@ void drawChartAxes(epd_canvas_t *c, const Plot &p, int labelX)
     static constexpr struct { const char *text; epd_halign_t align; } xLabels[] = {
         { "−24 h", EPD_ALIGN_LEFT }, { "−12 h", EPD_ALIGN_CENTER }, { "teď", EPD_ALIGN_RIGHT },
     };
+    /* Hodiny počítá stejné pravidlo jako server pro časy slotů:
+       nejnovější slot = now zaokrouhlený dolů na 10 min, starší po 10 min dozadu. */
+    const std::uint32_t lastSlot = nowUnix - nowUnix % kSlotSeconds;
     for (int i = 0; i < 3; i++) {
         int tickX = p.x + i * (p.w - 1) / 2;
         epd_gfx_vline(c, tickX, baseY, 4, EPD_BLACK);
         epd_gfx_text_aligned(c, tickX, baseY + 4, xLabels[i].text,
                              &epd_font_inter_regular_12, EPD_BLACK, xLabels[i].align);
+        if (nowUnix >= kMinValidUnixTime) {
+            char clock[8];
+            const std::uint32_t hoursBack = 24 - 12 * static_cast<std::uint32_t>(i);
+            formatTime(clock, sizeof(clock), lastSlot - hoursBack * 3600);
+            epd_gfx_text_aligned(c, tickX, baseY + 4 + kAxisLabelH, clock,
+                                 &epd_font_inter_regular_12, EPD_BLACK, xLabels[i].align);
+        }
     }
 }
 
@@ -331,9 +372,12 @@ void drawChartLine(epd_canvas_t *c, const Plot &p, const Room::History &history)
     }
 }
 
-void drawChart(epd_canvas_t *c, int x, int y, int w, int h, const Room &room)
+void drawChart(epd_canvas_t *c, int x, int y, int w, int h, const Room &room,
+               std::uint32_t nowUnix)
 {
-    const int left = 34, bottom = 18;       /* místo pro popisky os */
+    /* místo pro popisky os; s hodinami má časová osa dva řádky */
+    const int left = 34;
+    const int bottom = nowUnix >= kMinValidUnixTime ? 18 + kAxisLabelH : 18;
     const Plot plot = {
         .x = x + left,
         .y = y + 6,
@@ -343,7 +387,7 @@ void drawChart(epd_canvas_t *c, int x, int y, int w, int h, const Room &room)
 
     /* pořadí je důležité: křivka musí být nad zónami i osami */
     drawChartZones(c, plot);
-    drawChartAxes(c, plot, x);
+    drawChartAxes(c, plot, x, nowUnix);
     drawChartLine(c, plot, room.history());
 }
 
@@ -363,7 +407,7 @@ void render(epd_canvas_t &canvas, const DashboardData &data)
         const int x = i * kColW + kGap / 2 + (i == static_cast<int>(kRoomCount) - 1 ? 2 : 0);
         const int w = kColW - kGap;
         drawTile(c, x, kTileY, w, kTileH, data.rooms[i]);
-        drawChart(c, x, kChartY, w, kChartH, data.rooms[i]);
+        drawChart(c, x, kChartY, w, kChartH, data.rooms[i], hasTime(data) ? data.nowUnix : 0);
     }
 }
 

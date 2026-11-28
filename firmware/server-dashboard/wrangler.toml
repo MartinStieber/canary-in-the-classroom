@@ -1,0 +1,45 @@
+#:schema node_modules/wrangler/config-schema.json
+# Cloudflare Worker: příjem dat z panelu (POST /v1/ingest), čtení pro dashboard
+# a export (GET /v1/*), dashboard jako statické soubory z public/.
+
+name = "canary"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+
+# Statické soubory (dashboard). Worker běží jen pro /v1/*, zbytek servíruje
+# Cloudflare přímo ze souborů (zdarma, nepočítá se do limitu requestů Workeru).
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = ["/v1/*"]
+not_found_handling = "404-page"
+
+# D1 (SQLite), region WEUR. Id není tajné. Lokálně (`wrangler dev`, testy)
+# se používá samostatná lokální databáze v .wrangler/state.
+[[d1_databases]]
+binding = "DB"
+database_name = "canary"
+database_id = "b4077cf0-3ed1-4857-87e8-98d9e7db6c81"
+migrations_dir = "migrations"
+
+[vars]
+# Týmy (LET_TEAM_ID), za které smí INGEST_TOKEN zapisovat. Jiný tým = 403.
+ALLOWED_TEAMS = "1"
+# Tým, který zobrazuje dashboard.
+DASHBOARD_TEAM = "1"
+# "1" = dashboard a export bez přihlášení (zápis je vždy jen s INGEST_TOKEN);
+# "0" = čtení jen s READ_TOKEN.
+PUBLIC_READ = "1"
+# Názvy učeben podle node_id (panel je na server neposílá).
+ROOM_NAMES = '{"1":"Učebna 1","2":"Učebna 2","3":"Učebna 3"}'
+# Jak často panel nahrává [s]; dashboard podle toho hlídá, jestli se panel neztratil.
+UPLOAD_INTERVAL_S = "21600"
+
+# Logy a metriky v Cloudflare dashboardu (Workers > canary > Observability).
+[observability]
+enabled = true
+
+# Tajemství (NIKDY sem, repo je veřejné):
+#   npx wrangler secret put INGEST_TOKEN   # stejný jako CLOUD_TOKEN v secrets.h panelu
+#   npx wrangler secret put READ_TOKEN     # jen když PUBLIC_READ = "0"
+# Lokálně v .dev.vars (viz .dev.vars.example).

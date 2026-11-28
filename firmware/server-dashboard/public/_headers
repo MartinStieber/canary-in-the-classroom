@@ -1,0 +1,11 @@
+# Hlavičky pro statické soubory dashboardu (na odpovědi Workeru /v1/* se nevztahují).
+/*
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
+
+/js/*
+  Cache-Control: public, max-age=300, must-revalidate
+/app.css
+  Cache-Control: public, max-age=300, must-revalidate

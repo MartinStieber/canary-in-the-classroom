@@ -57,6 +57,8 @@ public:
         uint16_t rh_x100[NODE_COUNT]{};       // relativní vlhkost x 100 [%]
         int16_t co2_delta_15m[NODE_COUNT]{};  // změna CO2 za 15 min [ppm]
         uint16_t err_flags[NODE_COUNT]{};     // LET_E_* / LET_I_*, 0 = v pořádku
+        uint16_t age_s[NODE_COUNT]{};         // sekundy od posledního platného měření uzlu
+        uint32_t boot_id[NODE_COUNT]{};       // boot_id uzlu z RESP (historie patří k tomuto boot_id)
         int8_t RSSI[NODE_COUNT]{};            // síla signálu odpovědi [dBm]
         bool valid[NODE_COUNT]{};             // true = uzel odpověděl; jinak hodnoty výše neplatí
         history_data history[NODE_COUNT]{};   // poslední historie, kterou panel zná (i starší)

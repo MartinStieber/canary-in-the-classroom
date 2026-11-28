@@ -6,6 +6,7 @@
 |---|---|
 | `central-station/` | Firmware zobrazovacího panelu |
 | `sensor-node/` | Firmware čidlového uzlu |
-| `common/` | Sdílený protokol ESP-NOW |
+| `server-dashboard/` | Server a dashboard (Cloudflare Worker + D1, TypeScript) |
+| `common/` | Sdílené protokoly: ESP-NOW (`let_proto.hpp`) a HTTP panel ↔ server (`cloud_proto.hpp`) |
 
 Lokální vygenerování (ze složky `firmware/`): `doxygen Doxyfile`, výstup je v `firmware/build/html/index.html`.

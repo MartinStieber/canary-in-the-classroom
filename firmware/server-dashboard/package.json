@@ -1,0 +1,30 @@
+{
+  "name": "canary-server-dashboard",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Cloudflare Worker + D1: příjem dat z panelu, export a dashboard",
+  "scripts": {
+    "dev": "wrangler dev",
+    "db:migrate": "wrangler d1 migrations apply canary --local",
+    "db:demo": "node scripts/seed-demo.mjs > .wrangler/demo.sql && wrangler d1 execute canary --local --file .wrangler/demo.sql",
+    "db:reset": "rm -rf .wrangler/state && npm run db:migrate",
+    "simulate": "node scripts/simulate-panel.mjs",
+    "test": "vitest run",
+    "typecheck": "wrangler types --env-file /dev/null --strict-vars false && tsc --noEmit",
+    "deploy": "wrangler d1 migrations apply canary --remote && wrangler deploy"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "^1.10.0",
+    "typescript": "^6.0.3",
+    "vitest": "~4.1.12",
+    "wrangler": "^4.169.0"
+  },
+  "allowScripts": {
+    "workerd@1.20261127.1": true,
+    "esbuild@0.28.2": true
+  },
+  "engines": {
+    "node": ">=22.12"
+  }
+}

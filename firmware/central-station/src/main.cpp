@@ -4,10 +4,15 @@
 //   1. změřit baterii (při kritickém napětí jen výzva k nabití a spánek),
 //   2. ESP-NOW: stáhnout měření a historii z uzlů, vypnout Wi-Fi,
 //   3. přepsat výsledek do dashboardu a překreslit e-paper,
-//   4. deep sleep do dalšího cyklu (po probuzení start znovu od app_main).
+//   4. když je na řadě, nahrát data na server (Wi-Fi + HTTPS) a podle
+//      odpovědi srovnat hodiny; bez platných hodin se nahrává už před
+//      krokem 3, aby displej hned ukázal čas,
+//   5. deep sleep do dalšího cyklu (po probuzení start znovu od app_main).
 //
 // Co má přežít deep sleep, je v RTC paměti (RTC_DATA_ATTR). Stav uzlů
-// a historii si EspNowManager drží sám v NVS. Protokol: ../../common/let_proto.hpp.
+// a historii si EspNowManager drží sám v NVS, potvrzení ze serveru
+// CloudUploader taky. Systémový čas běží v RTC i během spánku.
+// Protokol: ../../common/let_proto.hpp.
 
 #include <cstdint>
 #include <cstdlib>
@@ -16,14 +21,18 @@
 #include "esp_adc/adc_cali.h"
 #include "esp_adc/adc_cali_scheme.h"
 #include "esp_adc/adc_oneshot.h"
+#include "esp_app_desc.h"
 #include "esp_attr.h"
 #include "esp_log.h"
+#include "esp_system.h"
 #include "esp_sleep.h"
 #include "esp_timer.h"
 
+#include "cloud_uploader.hpp"
 #include "dashboard_ui.hpp"
 #include "espnow_manager.hpp"
 #include "let_proto.hpp"
+#include "panel_clock.hpp"
 
 namespace {
 
@@ -54,8 +63,10 @@ constexpr char kTimeZone[] = "CET-1CEST,M3.5.0,M10.5.0/3";
 constexpr uint16_t kFatalSensorFlags =
     LET_E_SENSOR_NO_RESP | LET_E_CRC | LET_E_NOT_READY | LET_E_OUT_OF_RANGE;
 
-// Baterie. TODO: ověřit pin a dělič podle schématu ESPink v3.6.
-// Podle příkladů LaskaKit: GPIO9 (ADC1_CH8), dělič 1M3 / 1M -> poměr 1,769.
+// Baterie. Ověřeno podle schématu ESPink v3.6 (LaskaKit/ESPink, HW/ESPink_v3_6.pdf):
+// V_BATT -> R20 1M -> IO9_ADC -> R21 1M3 -> GND, na IO9 je C24 100 nF.
+// Poměr (1M + 1M3) / 1M3 = 1,7692 (LaskaKit v příkladech uvádí 1,7694, rozdíl
+// 0,01 % je pod přesností ADC). Dělič je trvale připojený (asi 1,8 uA).
 constexpr adc_unit_t kBatteryAdcUnit = ADC_UNIT_1;            // ADC1: funguje i se zapnutou Wi-Fi (ADC2 ne)
 constexpr adc_channel_t kBatteryAdcChannel = ADC_CHANNEL_8;   // GPIO9 na ESP32-S3
 constexpr float kBatteryDividerRatio = 1.7693877551f;         // napětí baterie / napětí na pinu
@@ -68,6 +79,12 @@ constexpr float kBatteryRecoveredV = 3.60f;
 /** Mimo tento rozsah [V] je měření nesmyslné (špatný pin, chybí baterie). */
 constexpr float kBatteryPlausibleMinV = 2.50f;
 constexpr float kBatteryPlausibleMaxV = 4.50f;
+
+// Cloud. Nahrání stojí odhadem 0,2 mAh, proto ne v každém cyklu.
+/** Běžná pauza mezi nahráními [cyklů]: 36 × 10 min = 6 h (uzel drží 24 h historie). */
+constexpr uint16_t kUploadEveryCycles = 36;
+/** Pod tímto napětím baterie [V] se nenahrává (nahrání počká na nabití). */
+constexpr float kUploadMinBatteryV = 3.60f;
 
 // ---------------------------------------------------------- stav v RTC paměti
 // Přežije deep sleep, ne reset ani výpadek napájení.
@@ -84,6 +101,9 @@ RTC_DATA_ATTR uint32_t s_exchangesFailed = 0;
 
 /** true = na displeji je výzva k nabití, není potřeba ji kreslit znovu. */
 RTC_DATA_ATTR bool s_lowBatteryShown = false;
+
+/** Kdy nahrávat na server. Po zapnutí (samé nuly) je nahrání na řadě hned. */
+RTC_DATA_ATTR UploadSchedule s_upload = {};
 
 // Pole recv_data i učebny dashboardu se indexují stejně (node_id - 1),
 // takže musí mít stejnou délku. Jinak by se přepis dat rozjel.
@@ -208,9 +228,10 @@ bool syncNodes(EspNowManager &espnow, EspNowManager::recv_data &rx)
 /** Přepíše výsledek sync() do dat dashboardu a aktualizuje počítadla. */
 void applySync(dash::DashboardData &data, const EspNowManager::recv_data &rx, bool synced)
 {
-    // Bez synchronizovaných hodin je to čas od zapnutí (rok 1970),
-    // dashboard ho pak jako "naposledy viděn" nevypíše.
-    const uint32_t now = static_cast<uint32_t>(time(nullptr));
+    // 0 = hodiny nejsou synchronizované; dashboard pak čas nevypíše
+    // a "naposledy viděn" zůstane neznámé.
+    const uint32_t now = panel_clock::now();
+    data.nowUnix = now;
 
     // pole recv_data se indexují node_id - 1, stejně jako učebny
     for (size_t i = 0; i < dash::kRoomCount; i++) {
@@ -227,7 +248,7 @@ void applySync(dash::DashboardData &data, const EspNowManager::recv_data &rx, bo
 
         // Uzel odpověděl -> započítat úspěšnou výměnu a zapamatovat čas kontaktu
         s_exchangesOk++;
-        s_lastSeenUnix[i] = now;
+        if (now != 0) s_lastSeenUnix[i] = now; // bez hodin ponechat poslední známý čas
 
         // Uzel odpověděl. Když nedorazila celá nová historie, zobrazí se
         // poslední známá (chybí v ní jen nejnovější sloty).
@@ -260,6 +281,51 @@ void applySync(dash::DashboardData &data, const EspNowManager::recv_data &rx, bo
     // Počítadla jsou v RTC paměti, do dashboardu se jen zkopírují
     data.exchanges.ok = s_exchangesOk;
     data.exchanges.failed = s_exchangesFailed;
+}
+
+// --------------------------------------------------------------------- cloud
+
+/** Textový důvod posledního resetu pro stav panelu na serveru. */
+const char *resetReasonName()
+{
+    switch (esp_reset_reason()) {
+    case ESP_RST_POWERON:   return "poweron";
+    case ESP_RST_EXT:       return "external";
+    case ESP_RST_SW:        return "software";
+    case ESP_RST_PANIC:     return "panic";
+    case ESP_RST_INT_WDT:   return "int_wdt";
+    case ESP_RST_TASK_WDT:  return "task_wdt";
+    case ESP_RST_WDT:       return "wdt";
+    case ESP_RST_DEEPSLEEP: return "deepsleep";
+    case ESP_RST_BROWNOUT:  return "brownout";
+    case ESP_RST_USB:       return "usb";
+    default:                return "other";
+    }
+}
+
+/**
+ * Nahraje data na server a naplánuje další pokus (s_upload). Volat jen
+ * s vypnutou Wi-Fi (po espnow.end()) a nejvýš jednou za cyklus.
+ */
+void uploadToCloud(CloudUploader &uploader, const EspNowManager::recv_data &rx, bool synced,
+                   bool batteryKnown, float batteryV)
+{
+    cloud::PanelStatus panel;
+    panel.fw = esp_app_get_description()->version;
+    panel.cycle = s_cycle;
+    if (batteryKnown) {
+        panel.battery_mv = static_cast<int>(batteryV * 1000.0f + 0.5f);
+        panel.battery_pct = batteryPercent(batteryV);
+    }
+    panel.exch_ok = s_exchangesOk;
+    panel.exch_fail = s_exchangesFailed;
+    panel.reset_reason = resetReasonName();
+
+    const CloudUploader::Result result = uploader.upload(rx, synced, panel, s_upload.nodeMask());
+    s_upload.onResult(result, kUploadEveryCycles);
+
+    ESP_LOGI(TAG, "nahrání: %s, další za %u cyklů",
+             CloudUploader::resultName(result), static_cast<unsigned>(s_upload.cyclesLeft));
 }
 
 // --------------------------------------------------------------------- spánek
@@ -296,6 +362,7 @@ extern "C" void app_main(void)
     static dash::Dashboard dashboard;
     static EspNowManager espnow;
     static EspNowManager::recv_data rx;
+    static CloudUploader uploader;
 
     const epd_config_t epdCfg = EPD_CONFIG_ESPINK_V3(); // piny displeje pro ESPink v3.x
 
@@ -327,7 +394,23 @@ extern "C" void app_main(void)
     // 2. Data z uzlů (Wi-Fi je zapnutá jen po dobu sync()).
     const bool synced = syncNodes(espnow, rx);
 
+    // Nahrání je na řadě podle plánu v RTC paměti a jen s dostatečně nabitou
+    // baterií (neznámé napětí nahrání neblokuje). Wi-Fi je už vypnutá.
+    s_upload.tick();
+    const bool uploadDue = s_upload.due() && CloudUploader::configured() &&
+                           (!batteryKnown || batteryV >= kUploadMinBatteryV);
+    bool uploaded = false;
+
+    // Bez platných hodin (po zapnutí) nahrát hned: odpověď serveru nastaví
+    // čas a displej ho ukáže už v tomto cyklu.
+    if (uploadDue && !panel_clock::isValid()) {
+        uploadToCloud(uploader, rx, synced, batteryKnown, batteryV);
+        uploaded = true;
+    }
+
     // 3. Dashboard. Deep sleep smazal všechno, takže se plní celý znovu.
+    //    Počítadla výměn se zvýší až tady, nahrání před překreslením je tedy
+    //    pošle o cyklus starší.
     applySync(dashboard.data, rx, synced);
     if (batteryKnown) { // neznámé napětí nepřepisovat, zůstane 0 V / 0 %
         dashboard.data.battery.voltageV = batteryV;
@@ -341,7 +424,14 @@ extern "C" void app_main(void)
         ESP_LOGE(TAG, "displej: %s", esp_err_to_name(err));
     }
 
-    // 4. Spánek. Při chybě se nerestartuje (vybíjelo by to baterii),
+    // 4. Cloud. Až po překreslení a s vypnutým displejem, aby Wi-Fi neběžela
+    //    souběžně s displejem (end() je možné volat znovu v goToSleep()).
+    if (uploadDue && !uploaded) {
+        dashboard.end();
+        uploadToCloud(uploader, rx, synced, batteryKnown, batteryV);
+    }
+
+    // 5. Spánek. Při chybě se nerestartuje (vybíjelo by to baterii),
     //    další pokus proběhne v příštím cyklu.
     goToSleep(dashboard);
 }

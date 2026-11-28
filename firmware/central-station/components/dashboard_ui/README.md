@@ -108,6 +108,7 @@ Metody pracující s displejem vracejí `esp_err_t`.
 | `rooms` | `std::array<Room, 3>` | Učebny, sloupce zleva |
 | `battery` | `Battery` | `voltageV`, `percent` |
 | `exchanges` | `ExchangeStats` | `ok`, `failed` |
+| `nowUnix` | `std::uint32_t` | Čas, ke kterému data platí (unixový, UTC). Platný čas se vypíše v záhlaví a pod časovou osou grafu přibudou hodiny (`−24 h` / `12:10`), počítané od času zaokrouhleného dolů na 10 min. 0 = bez hodin, osa je jen relativní. |
 
 ### `dash::Room`
 

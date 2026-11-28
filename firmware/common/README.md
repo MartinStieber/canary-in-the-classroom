@@ -1,10 +1,14 @@
 # common
 
-Sdílený kód a definice protokolu ESP-NOW mezi panelem ([`central-station`](../central-station/)) a čidlovými uzly ([`sensor-node`](../sensor-node/)).
+Sdílené definice protokolů:
+
+- ESP-NOW mezi panelem ([`central-station`](../central-station/)) a čidlovými uzly ([`sensor-node`](../sensor-node/)): `let_proto.hpp`, popisuje ho zbytek tohoto README.
+- HTTP mezi panelem a serverem ([`server-dashboard`](../server-dashboard/)): `cloud_proto.hpp`, viz [Protokol panel ↔ server](#protokol-panel--server).
 
 | Soubor | Obsah |
 |---|---|
 | [`let_proto.hpp`](let_proto.hpp) | Struktury zpráv a konstanty. Includují ho oba firmwary (`#include "let_proto.hpp"`), `static_assert` zastaví překlad, kdyby se změnila velikost struktur. |
+| [`cloud_proto.hpp`](cloud_proto.hpp) | Formát zpráv panel ↔ server: cesty, hlavičky, klíče JSON, limity, HTTP kódy. Includuje ho panel, server ho zrcadlí v `src/proto.ts`. |
 | `Specifikace zpráv ESP-NOW panel ↔ uzel.pdf` | Specifikace: význam polí, pravidla pro uzel, příklady zpráv po bajtech. V PDF se hlavička ještě jmenuje `let_proto.h` a chybí v ní `CHANNEL` a MAC adresy. |
 
 Tento README shrnuje, jak si panel a uzel povídají. Formát zpráv určují `let_proto.hpp` a PDF.
@@ -203,3 +207,11 @@ Historii přijme, jen když dorazily všechny části, sloty na sebe **navazují
 ## Změny protokolu
 
 Obě strany musí používat stejnou verzi. Při změně formátu zvyš `LET_VERSION`, uprav PDF, `let_proto.hpp` i tento README a dej vědět druhé straně (pull request).
+
+## Protokol panel ↔ server
+
+Panel posílá `POST /v1/ingest` s JSON (stav panelu, poslední měření uzlů, nepotvrzené sloty historie) a dostane `ok`, `server_unix` a `ack`. Úplný formát s příkladem je v komentáři [`cloud_proto.hpp`](cloud_proto.hpp), podrobnosti a důvody v [README panelu](../central-station/README.md#struktury-zpráv).
+
+- Verze `CLOUD_FORMAT_VERSION` je nezávislá na `LET_VERSION`.
+- Panel používá konstanty přímo (`cloud_payload.cpp`, `cloud_uploader.cpp`). Worker v TypeScriptu je zrcadlí v [`server-dashboard/src/proto.ts`](../server-dashboard/).
+- Při změně upravit hlavičku i `proto.ts` ve stejném pull requestu, u nekompatibilní změny zvýšit `CLOUD_FORMAT_VERSION`.
