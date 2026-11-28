@@ -6,6 +6,17 @@ Firmware zobrazovacího panelu (Martin).
 
 **Úkol:** většinu času spí, periodicky se probudí, přes ESP-NOW si vyžádá data od čidlových uzlů, překreslí displej a znovu usne. Protokol viz `../common/let_proto.hpp` a PDF specifikace ve stejné složce.
 
+## Struktura
+
+| Složka | Obsah |
+|---|---|
+| `src/main.cpp` | Jeden běh `app_main()` = jeden cyklus (viz níže) |
+| `components/epd_gdem075f5x/` | Ovladač displeje a grafika |
+| `components/dashboard_ui/` | Dashboard: co se kreslí a kdy |
+| `components/espnow_manager/` | Komunikace s uzly přes ESP-NOW, stav v NVS |
+
+Cyklus (podle `src/main.cpp`): změřit baterii (při podpětí jen výzva k nabití a spánek) → ESP-NOW `sync()` a vypnout Wi-Fi → vykreslit dashboard → deep sleep na zbytek 10minutové periody.
+
 ## Build (PlatformIO)
 
 ```bash
@@ -15,16 +26,212 @@ pio run -t upload       # nahrát (ESPink přes USB-C)
 pio device monitor      # sériový monitor
 ```
 
-Framework je ESP-IDF (přes PlatformIO), board `esp32-s3-devkitc-1` (ESPink nemá vlastní definici). Aktuálně je to jen blink jako placeholder. Sdílený protokol se includuje přes `src/CMakeLists.txt` (`../../common`).
-
-## Co je potřeba doplnit podle schématu ESPink v3.6
-
-- Pin LED (v `main.c` je zástupné GPIO2), velikost flash.
-- Piny e-paperu (CS, DC, RST, BUSY, SPI), ovládání napájení displeje.
-- Pin pro měření napětí baterie (a dělič).
-- Ovladač displeje GDEM075F53 (4barevný 800×480) pro ESP-IDF. Knihovny jako GxEPD2 jsou jen pro Arduino, takže bude potřeba C ovladač nebo port.
-- Dokumentace: https://github.com/LaskaKit (repozitáře ESPink).
+Framework je ESP-IDF (přes PlatformIO), board `esp32-s3-devkitc-1` (ESPink nemá vlastní definici). Sdílený protokol se includuje přes `src/CMakeLists.txt` (`../../common`). Flash je nastavená na 4 MB (`partitions.csv`, `sdkconfig.defaults`).
 
 ## Zapojení
 
 Schéma zapojení viz `../../hardware/`.
+
+---
+
+## Stav a TODO (k 2026-11-28)
+
+**Hotovo** (podle kódu v repu, na skutečném panelu s uzly zatím neověřeno): ovladač displeje, dashboard, `EspNowManager` (REQ/RESP/HIST, až 3 pokusy, stav uzlů v NVS), měření baterie s hysterezí a výzvou k nabití, deep sleep s kompenzací délky cyklu.
+
+- [ ] **Baterie:** pin (GPIO9) a dělič (poměr 1,769) v `main.cpp` jsou označené jako neověřené. Ověřit podle schématu ESPinku a multimetrem.
+- [ ] **MAC adresy:** v `let_proto.hpp` jsou zástupné (`24:6F:28:00:00:0X`). Doplnit skutečné z desek.
+- [ ] **Názvy učeben:** `kRoomNames` v `main.cpp` je zástupné ("Učebna 1" až 3).
+- [ ] **Čas:** nikde se nenastavuje (žádné SNTP), takže `time(nullptr)` vrací rok 1970 a "naposledy viděn" se nevypíše. Řeší cloud (`server_unix`, viz níže), nebo SNTP.
+- [ ] **Strategie překreslování:** teď se displej překreslí v každém cyklu (10 min). Zadání připouští překreslovat jen při změně kategorie nebo trendu, ale data nesmí být starší než 30 min a plné překreslení musí být aspoň jednou za 24 h.
+- [ ] **Po podpětí** se panel podle kódu budí dál každých 10 min, jen aby změřil baterii. Zvážit delší spánek.
+- [ ] **ESP-NOW vůči druhému týmu:** kanál (`CHANNEL` = 1) a šifrování (`peerInfo.encrypt = false`) domluvit s druhým týmem.
+- [ ] **Měření odběru** a energetická bilance (společně s rolí "Napájení a měření").
+- [ ] **Integrační test** se skutečnými uzly (k 2026-11-28 je `sensor-node` jen blink).
+- [ ] Zkontrolovat zbývající zásobník hlavního tasku (`uxTaskGetStackHighWaterMark`), výchozí je 3584 B.
+- [ ] **Cloud:** viz další kapitola.
+
+---
+
+## Cloud (Cloudflare): návrh
+
+Bonus ze zadání (bod 8): ukládat data na cloud pro pozdější analýzu (bod 9). **Zatím jen návrh, žádný kód.**
+
+> K 2026-11-28 nebyl v propojeném Cloudflare účtu žádný Worker, D1 databáze ani KV namespace a R2 nebylo zapnuté. Všechno je tedy potřeba vytvořit.
+
+### Architektura
+
+```
+ uzly ──ESP-NOW──► panel ──HTTPS POST (JSON)──► Cloudflare Worker ──► D1 (SQLite)
+                     ▲                                │
+                     └──── odpověď: ok, server_unix, ack ◄┘          GET /v1/export (CSV) ──► analýza
+```
+
+### Rozhodnutí a důvody
+
+| Otázka | Rozhodnutí | Proč |
+|---|---|---|
+| Kdo nahrává | **Panel** | Uzly mají ESP-NOW napevno na kanálu 1. Po připojení k Wi-Fi AP by radio muselo přejít na kanál AP a ESP-NOW by přestalo sedět. Panel po `espnow.end()` radio stejně nepoužívá. |
+| Kdy | Po překreslení displeje, jen každých N cyklů | Čerstvost displeje se hodnotí, cloud je bonus. Wi-Fi se tak nepřekrývá s displejem (`dashboard.end()` předtím). |
+| Co nahrávat | Hlavně **10min sloty historie** (`boot_id` + `seq` + CO₂) a stav panelu | Uzel drží 24 h, takže stačí nahrávat dávkově. Poslední měření je v historii za max. 10 min stejně. |
+| Formát | JSON přes HTTPS POST | Worker ho zpracuje bez knihoven a jde ho ladit přes `curl`. Plná dávka (3 × 144 hodnot) je řádově 3 KB. |
+| Uložení | D1 (SQLite) | Dotazy pro analýzu (doba nad 1000 a 1500 ppm, nárůst) jsou SQL. |
+| Duplicity | Klíč `(team, node_id, boot_id, seq)` + `INSERT OR IGNORE` | Opakované odeslání téže dávky je bezpečné. |
+
+### Kdy nahrávat
+
+- Výchozí: každých `kUploadEveryCycles` = 36 cyklů (6 h), počítadlo v RTC paměti. Hodnota je odhad, ladit podle měření odběru.
+- Horní mez: uzel drží jen 24 h, takže mezi dvěma úspěšnými nahráními nesmí uplynout 24 h. 6 h nechává prostor pro několik opakování.
+- Po neúspěchu: další pokus za 2^selhání cyklů, nejvýš za 36 cyklů (počítadlo selhání v RTC). Nikdy víc než **jeden pokus za cyklus**.
+- Nenahrávat při nízké baterii (práh doplnit, nad `kBatteryCriticalV`).
+- Orientační energie jednoho nahrání: `E = I × t`. Pro hrubý řád počítejme s 5 s při 150 mA (obecný odhad, **neměřeno**) = asi 0,2 mAh, tedy asi 0,8 mAh za den při 4 nahráních z 4000 mAh. Skutečnou hodnotu změřit.
+
+### Čas panelu a čas slotů
+
+Panel nemá hodiny a nepotřebuje je. Server dopočítá čas slotů:
+
+1. Panel pošle u každého uzlu `uptime_s` z `RESP` a `anchor_ago_s` = kolik sekund uběhlo od přijetí tohoto `RESP` (měřeno `esp_timer` v témže cyklu, nahrává se hned po synchronizaci, takže je to desítky sekund).
+2. Server spočítá `boot_unix = server_now − anchor_ago_s − uptime_s`.
+3. Slot `seq` skončil v `boot_unix + seq × 600`.
+
+> **Předpoklad k ověření s Kubou:** slot č. k se uzavírá při uptime `k × 600 s` (sloty číslované od 1, viz `common/README.md`). Pokud uzel sloty zarovnává jinak (třeba na reálný čas), vzorec se změní.
+
+Chyba je zhruba v řádu sekund (rozlišení `uptime_s`, latence, drift krystalu). V odpovědi server vrací `server_unix`. Panel z něj může nastavit systémový čas (`settimeofday`), čímž se vyřeší i TODO "Čas" výše. Jestli čas přežije deep sleep, ověřit.
+
+### Struktury zpráv
+
+#### `POST /v1/ingest`
+
+Hlavičky: `Authorization: Bearer <INGEST_TOKEN>`, `Content-Type: application/json`.
+
+```json
+{
+  "v": 1,
+  "team": 1,
+  "panel": {
+    "fw": "0528e6a",
+    "cycle": 4211,
+    "battery_mv": 3920,
+    "battery_pct": 78,
+    "exch_ok": 1284,
+    "exch_fail": 7,
+    "reset_reason": "deepsleep"
+  },
+  "nodes": [
+    {
+      "node_id": 1,
+      "boot_id": "A1B2C3D4",
+      "uptime_s": 300660,
+      "anchor_ago_s": 42,
+      "rssi": -61,
+      "err": 0,
+      "last": { "co2": 1234, "t_x100": 2345, "rh_x100": 4567, "d15": 180, "age_s": 3 },
+      "hist": { "first_seq": 501, "co2": [1180, 1210, 1254] }
+    },
+    { "node_id": 2, "online": false }
+  ]
+}
+```
+
+| Pole | Význam |
+|---|---|
+| `v` | verze formátu cloudu (zvýšit při změně), nezávislá na `LET_VERSION` |
+| `team` | `LET_TEAM_ID`, aby se data týmů nemíchala |
+| `panel.*` | stav panelu: `battery_*` z ADC, `exch_*` počítadla z RTC, `fw` = zkrácený git hash (nepovinné) |
+| `nodes[].boot_id` | hex `RESP.boot_id`, 8 znaků |
+| `nodes[].uptime_s`, `anchor_ago_s` | viz "Čas slotů" |
+| `nodes[].rssi` | `recv_data.RSSI` [dBm] |
+| `nodes[].err` | `RESP.err_flags` |
+| `nodes[].last` | poslední měření, jen když uzel odpověděl (`recv_data.valid`). Jednotky jako v protokolu (`t_x100`, `rh_x100`, `d15` = `co2_delta_15m`). |
+| `nodes[].hist.first_seq` | `seq` první hodnoty v poli |
+| `nodes[].hist.co2` | 10min průměry [ppm] za sebou, `0` = slot bez platného měření (stejně jako v protokolu). Jen sloty, které ještě nejsou potvrzené (viz `ack`). |
+| `nodes[].online` | `false` = uzel neodpověděl, pak jsou ostatní pole uzlu vynechána |
+
+Do dávky patří jen uzly, které mají historii potvrzenou (`history_valid`) a ještě neodeslaná data.
+
+**Odpověď `200`:**
+
+```json
+{
+  "ok": true,
+  "server_unix": 1795872000,
+  "ack": {
+    "1": { "boot_id": "A1B2C3D4", "last_seq": 503 }
+  },
+  "inserted": 3,
+  "duplicates": 0
+}
+```
+
+Panel posune "odesláno do" **jen** pro uzly v `ack` a jen po `ok: true`. Hodnoty se ukládají do NVS (namespace `cloud`, klíče `n1_up` až `n3_up`: `boot_id` + `last_seq`). Při změně `boot_id` (restart uzlu) se odesílá znovu od začátku nové historie.
+
+**Chyby:**
+
+| Kód | Význam | Panel |
+|---|---|---|
+| 400 | špatný JSON nebo schéma | nezkoušet znovu, zalogovat |
+| 401 | špatný token | nezkoušet znovu, zalogovat |
+| 413 | moc velké | další pokus po uzlech zvlášť |
+| 429, 5xx, timeout | dočasně | zopakovat v dalším cyklu podle pravidla výše |
+
+#### `GET /v1/export?node=1&from=<unix>&to=<unix>&format=csv`
+
+Pro analýzu (bod 9 zadání). Vrací `ts,node_id,boot_id,seq,co2`. Chráněný tokenem (stejný, nebo samostatný čtecí).
+
+### Schéma D1 (návrh)
+
+```sql
+CREATE TABLE boots (
+  team INTEGER NOT NULL, node_id INTEGER NOT NULL, boot_id TEXT NOT NULL,
+  boot_unix INTEGER NOT NULL, first_seen INTEGER NOT NULL,
+  PRIMARY KEY (team, node_id, boot_id)
+);
+CREATE TABLE samples (
+  team INTEGER NOT NULL, node_id INTEGER NOT NULL, boot_id TEXT NOT NULL,
+  seq INTEGER NOT NULL, ts INTEGER NOT NULL,
+  co2 INTEGER,                         -- NULL = slot bez měření
+  PRIMARY KEY (team, node_id, boot_id, seq)
+) WITHOUT ROWID;
+CREATE INDEX samples_ts ON samples (team, node_id, ts);
+CREATE TABLE panel_status (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, received INTEGER NOT NULL, team INTEGER NOT NULL,
+  battery_mv INTEGER, battery_pct INTEGER, exch_ok INTEGER, exch_fail INTEGER,
+  cycle INTEGER, fw TEXT, reset_reason TEXT
+);
+CREATE TABLE node_status (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, received INTEGER NOT NULL, team INTEGER NOT NULL,
+  node_id INTEGER NOT NULL, boot_id TEXT, online INTEGER NOT NULL,
+  rssi INTEGER, err INTEGER, co2 INTEGER, t_x100 INTEGER, rh_x100 INTEGER, d15 INTEGER, age_s INTEGER
+);
+```
+
+`boots.boot_unix` se zapíše při prvním nahrání daného `boot_id` a dál se nemění. Čas `ts` ve `samples` se z něj dopočítá při vkládání.
+
+### Plán pro firmware panelu
+
+Nová komponenta `components/cloud_uploader/` (podobné rozhraní jako `EspNowManager`: `begin()` / nahrání / `end()`):
+
+1. Sestavit JSON do statického bufferu (asi 4 KB) bez alokací na haldě.
+2. Připojit Wi-Fi STA (jiné rádio než ESP-NOW, `EspNowManager::end()` Wi-Fi zrušil a `esp_netif_init` i event loop nechal). `esp_netif_create_default_wifi_sta()` zatím nikdo nevolá.
+3. `esp_http_client` s certifikátovým balíčkem (`CONFIG_MBEDTLS_CERTIFICATE_BUNDLE`), timeouty: připojení do Wi-Fi 10 s, požadavek 10 s.
+4. Zpracovat odpověď, uložit `ack` do NVS, nastavit čas ze `server_unix`.
+5. Zavolat `end()` a jít spát.
+
+Zapojení do `main.cpp`: po `dashboard.refresh()` a `dashboard.end()` (napájení displeje vypnuté), jen když je nahrání na řadě a baterie je v pořádku.
+
+**Tajemství a Wi-Fi:** SSID, heslo a token **nikdy do gitu**. Repo je veřejné. Navrhuji `secrets.hpp` (v `.gitignore`) a `secrets.example.hpp` s prázdnými hodnotami v repu. Školní Wi-Fi bývá WPA2-Enterprise nebo za přihlašovací stránkou, což ESP32 nezvládne jednoduchým nastavením. Zjistit, jaká síť v učebnách je, případně počítat s vlastním AP nebo hotspotem.
+
+### Worker a nasazení (mimo tuto složku)
+
+Navrhuji složku `cloud/` v kořeni repa (TypeScript Worker, `wrangler.toml`, `schema.sql`). Token jako Worker secret `INGEST_TOKEN`. Worker validuje schéma, počítá `boot_unix`, dělá `INSERT OR IGNORE` a vrací `ack`.
+
+### TODO (cloud)
+
+- [ ] Domluvit s Kubou předpoklad o číslování a čase slotů (viz "Čas").
+- [ ] Zjistit Wi-Fi v učebnách (WPA2-Enterprise, portál?) a rozhodnout o AP.
+- [ ] Vytvořit D1 databázi a Worker, nasadit schéma.
+- [ ] Napsat `/v1/ingest`, `/v1/export` a otestovat přes `curl` se syntetickými daty (bez hardwaru).
+- [ ] `cloud_uploader` + `secrets.example.hpp` + zapojení do `main.cpp`.
+- [ ] Ověřit, jestli čas přežije deep sleep, a jestli je `dashboard.end()` bezpečné volat dvakrát.
+- [ ] Změřit odběr nahrání a upravit `kUploadEveryCycles`.
+- [ ] Změřit paměť (halda) při TLS spojení.
+- [ ] Doplnit do dokumentace pro hodnocení (energetická bilance, popis protokolu cloudu).
