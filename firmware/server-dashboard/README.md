@@ -1,8 +1,11 @@
 # server-dashboard
 
-Server pro data z panelu: **Cloudflare Worker + D1 (SQLite)**. Přijímá dávky z panelu ([`central-station`](../central-station/)), ukládá je, vystavuje export pro analýzu a dashboard „Kanárek ve třídě“.
+Server pro data z panelu: **Cloudflare Worker + D1 (SQLite)**.
 
-> **Stav (k 2026-11-28):** Worker, schéma, dashboard a testy jsou hotové a ověřené lokálně (`wrangler dev`, 35 testů). **Zatím nenasazeno**, v Cloudflare účtu nic není. Otevřené otázky: [`DECISIONS.md`](../../DECISIONS.md) body 2, 3, 5 a 7, plus [Rozhodnout s týmem](#rozhodnout-s-týmem) níže.
+**Dashboard: https://canary.huhahuh.workers.dev** · panel posílá na `https://canary.huhahuh.workers.dev/v1/ingest`
+ Přijímá dávky z panelu ([`central-station`](../central-station/)), ukládá je, vystavuje export pro analýzu a dashboard „Kanárek ve třídě“.
+
+> **Stav (k 2026-11-28):** Worker, schéma, dashboard a testy jsou hotové a ověřené lokálně (`wrangler dev`, 35 testů). Nasazuje se automaticky z `main` přes GitHub Actions (viz [Nasazení](#nasazení-na-cloudflare)); D1 databáze v Cloudflare existuje. Otevřené otázky: [`DECISIONS.md`](../../DECISIONS.md) body 2, 3, 5 a 7, plus [Rozhodnout s týmem](#rozhodnout-s-týmem) níže.
 
 ```
  uzly ──ESP-NOW──► panel ──HTTPS POST (JSON)──► Worker ──► D1
@@ -47,22 +50,31 @@ curl -s http://localhost:8787/v1/ingest \
                  "hist":{"first_seq":1,"co2":[780,800]}}]}'
 ```
 
-## Nasazení na Cloudflare (poprvé)
+## Nasazení na Cloudflare
 
-Všechno jde z příkazové řádky přes `wrangler` (je v `node_modules`, není třeba nic instalovat globálně). Free plán stačí, viz [Limity](#limity-free-plánu).
+**Automaticky přes GitHub Actions** ([`.github/workflows/server-dashboard.yml`](../../.github/workflows/server-dashboard.yml)):
 
-1. **Přihlášení:** `npx wrangler login` otevře prohlížeč, potvrdíš přístup k účtu.
-2. **Token pro panel:** vygeneruj náhodný řetězec, např. `openssl rand -hex 24`.
-3. **První nasazení:** `npx wrangler deploy`. Wrangler sám vytvoří D1 databázi `canary` a její `database_id` zapíše do `wrangler.toml`. **Tuhle změnu commitni**, id není tajné.
-4. **Tabulky:** `npx wrangler d1 migrations apply canary --remote`
-5. **Tajemství** (zadává se interaktivně, do gitu nikdy):
-   ```sh
-   npx wrangler secret put INGEST_TOKEN   # stejný jako CLOUD_TOKEN v secrets.h panelu
-   ```
-6. **Ověření:** `npm run simulate -- --url https://canary.<účet>.workers.dev --token <INGEST_TOKEN>` a otevřít `https://canary.<účet>.workers.dev`. Simulovaná data pak smazat: `npx wrangler d1 execute canary --remote --command "DELETE FROM samples; DELETE FROM panel_status; DELETE FROM node_status;"`.
-7. **Panel:** do `secrets.h` zapsat `CLOUD_URL` = `https://canary.<účet>.workers.dev/v1/ingest` a `CLOUD_TOKEN`.
+| Událost | Co se stane |
+|---|---|
+| pull request se změnou v `firmware/server-dashboard/` nebo `cloud_proto.hpp` | typecheck + testy |
+| push do `main` (stejné cesty) | typecheck + testy → migrace D1 (`--remote`) → `wrangler deploy` → kontrola `/v1/health` |
+| ručně (Actions → Server (Cloudflare) → Run workflow) | totéž jako push |
 
-Každé další nasazení: `npm run deploy` (nejdřív případné nové migrace, potom kód). Logy běžícího Workeru: `npx wrangler tail`, nebo v Cloudflare dashboardu Workers → canary → Observability.
+Když testy neprojdou, nic se nenasadí. Adresa nasazení je v souhrnu běhu a v GitHubu pod **Environments → cloudflare**.
+
+D1 databáze `canary` už existuje (id ve `wrangler.toml`, region WEUR). GitHub secrets, které workflow potřebuje (Settings → Secrets and variables → Actions):
+
+| Secret | Odkud |
+|---|---|
+| `CLOUDFLARE_API_TOKEN` | Cloudflare → Manage account → Account API tokens → Create Token → šablona **Edit Cloudflare Workers**, přidat oprávnění **Account · D1 · Edit** |
+| `CLOUDFLARE_ACCOUNT_ID` | Cloudflare dashboard, Workers & Pages → vpravo „Account ID“ |
+| `INGEST_TOKEN` | náhodný řetězec (`openssl rand -hex 24`), stejný jako `CLOUD_TOKEN` v `secrets.h` panelu |
+
+Změna tokenu panelu: přepsat secret `INGEST_TOKEN` a spustit workflow ručně (deploy ho nahraje spolu s kódem), potom nový token do `secrets.h`.
+
+**Ručně z počítače** (když je potřeba, např. první test bez CI): `npx wrangler login`, potom `npm run deploy` (migrace + deploy) a `npx wrangler secret put INGEST_TOKEN`. Logy běžícího Workeru: `npx wrangler tail`, nebo v Cloudflare dashboardu Workers → canary → Observability.
+
+Test nasazeného serveru: `npm run simulate -- --url https://canary.huhahuh.workers.dev --token <INGEST_TOKEN>`. Simulovaná data potom smazat: `npx wrangler d1 execute canary --remote --command "DELETE FROM samples; DELETE FROM panel_status; DELETE FROM node_status;"`.
 
 > **Pozor:** `npm run db:demo` pracuje jen s **lokální** databází (`--local`). Do produkční databáze ukázková data nepatří.
 
@@ -190,6 +202,7 @@ Od 1. 9. 2026 D1 na free plánu po překročení denního limitu vrací chyby a�
 - [x] `/v1/ingest` s validací a testy (duplicity, restart uzlu, `ack`, chyby 400/401/403/413/405)
 - [x] `/v1/export` (CSV, JSON)
 - [x] Dashboard
-- [ ] Nasadit (postup výše) a vložit URL a token do `secrets.h` panelu.
+- [x] Automatické nasazení z GitHubu, D1 databáze.
+- [ ] Doplnit GitHub secrets, první nasazení, URL do `secrets.h` panelu.
 - [ ] Ověřit, že IoT síť v učebnách pustí panel ven na 443 k `*.workers.dev`.
 - [ ] První skutečná data z panelu: zkontrolovat časy slotů proti hodinám (±10 min).

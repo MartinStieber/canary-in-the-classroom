@@ -14,11 +14,12 @@ binding = "ASSETS"
 run_worker_first = ["/v1/*"]
 not_found_handling = "404-page"
 
-# D1 (SQLite). database_id chybí záměrně: `wrangler dev` si vytvoří lokální
-# databázi a první `wrangler deploy` vytvoří skutečnou a id sem zapíše.
+# D1 (SQLite), region WEUR. Id není tajné. Lokálně (`wrangler dev`, testy)
+# se používá samostatná lokální databáze v .wrangler/state.
 [[d1_databases]]
 binding = "DB"
 database_name = "canary"
+database_id = "b4077cf0-3ed1-4857-87e8-98d9e7db6c81"
 migrations_dir = "migrations"
 
 [vars]
