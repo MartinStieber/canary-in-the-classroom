@@ -1,0 +1,9 @@
+# Výchozí konfigurace projektu. Použije se, když se sdkconfig.espink
+# vytváří znovu (např. po jeho smazání); ruční změny z menuconfig mají přednost.
+
+# Flash: ESP32-S3-WROOM-1 má podle varianty 4, 8 nebo 16 MB. 4 MB sedí na všechny.
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+
+# Vlastní tabulka oddílů (aplikace má skoro celé 4 MB místo 1 MB)
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
