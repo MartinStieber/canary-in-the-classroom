@@ -17,6 +17,7 @@
 #include "dashboard_render.hpp"
 
 #include <cstdio>
+#include <ctime>
 
 #include "epd_fonts.h"
 
@@ -36,10 +37,14 @@ constexpr int kChartH = EPD_HEIGHT - kChartY - 2;
 /* ------------------------------------------------------------ prahy zobrazení */
 
 constexpr int kBatteryLowPct = 20;                  /* pod touto hodnotou žlutý text */
-constexpr std::uint32_t kAgeOldS = 30 * 60;         /* starší měření se zvýrazní červeně */
 constexpr int kTrendSlowPpm = 40;                   /* nad: šikmá šipka */
 constexpr int kTrendFastPpm = 150;                  /* nad: svislá šipka */
 constexpr int kChartMaxPpm = 2000;                  /* horní okraj grafu */
+
+/** Síla signálu: od jakého RSSI [dBm] svítí kolik čárek (1 až 4). */
+constexpr int kRssiBarDbm[] = { -90, -80, -70, -60 };
+constexpr int kRssiBars = sizeof(kRssiBarDbm) / sizeof(kRssiBarDbm[0]);
+constexpr int kRssiWeakBars = 1;                    /* do: čárky červeně */
 
 /* ------------------------------------------------------------------ pomocné */
 
@@ -72,12 +77,32 @@ void formatDecimal(char *buf, size_t n, float value, int decimals)
     }
 }
 
-/** Zapíše stáří měření v nejvhodnější jednotce ("před 5 min"). */
-void formatAge(char *buf, size_t n, uint32_t seconds)
+/**
+ * Zapíše místní datum a čas ("27. 11. v 9:42"). Časové pásmo se bere z TZ,
+ * kterou nastavuje aplikace (setenv + tzset), jinak je to UTC.
+ */
+void formatDateTime(char *buf, size_t n, std::uint32_t unixTime)
 {
-    if (seconds < 60)        snprintf(buf, n, "před %u s", static_cast<unsigned>(seconds));
-    else if (seconds < 3600) snprintf(buf, n, "před %u min", static_cast<unsigned>(seconds / 60));
-    else                     snprintf(buf, n, "před %u h", static_cast<unsigned>(seconds / 3600));
+    const std::time_t t = static_cast<std::time_t>(unixTime);
+    std::tm tm{};
+    localtime_r(&t, &tm);
+    snprintf(buf, n, "%d. %d. v %d:%02d", tm.tm_mday, tm.tm_mon + 1, tm.tm_hour, tm.tm_min);
+}
+
+/** Počet svítících čárek signálu (0 až kRssiBars). */
+int signalBars(int rssiDbm)
+{
+    int bars = 0;
+    while (bars < kRssiBars && rssiDbm >= kRssiBarDbm[bars]) bars++;
+    return bars;
+}
+
+const char *signalLabel(int bars)
+{
+    static constexpr const char *labels[kRssiBars + 1] = {
+        "téměř bez signálu", "slabý signál", "dostatečný signál", "dobrý signál", "výborný signál",
+    };
+    return labels[bars];
 }
 
 const char *trendArrow(int trendPpm)
@@ -115,21 +140,67 @@ void drawHeader(epd_canvas_t *c, const DashboardData &data)
 
 /* ----------------------------------------------------------------- dlaždice */
 
+/** Spodní řádek dlaždice: [y, y + kFooterH). */
+constexpr int kFooterY = 218;
+constexpr int kFooterH = 26;
+
+/**
+ * Ikona signálu (stoupající čárky) a slovní hodnocení, vycentrované v řádku
+ * [x, x + w) x [y, y + h). Svítící čárky jsou plné, ostatní jen obrys;
+ * slabý signál je červený (kromě červené dlaždice).
+ */
+void drawSignal(epd_canvas_t *c, int x, int y, int w, int h, int rssiDbm, const Category &cat)
+{
+    constexpr int barW = 5, barGap = 3, barStep = 4, barMinH = 6;
+    constexpr int iconW = kRssiBars * barW + (kRssiBars - 1) * barGap;
+    constexpr int iconH = barMinH + (kRssiBars - 1) * barStep;
+    constexpr int textGap = 8;
+
+    const int bars = signalBars(rssiDbm);
+    const char *label = signalLabel(bars);
+    const epd_font_t *font = &epd_font_inter_regular_16;
+
+    const int groupW = iconW + textGap + epd_text_width(font, label);
+    const int left = x + (w - groupW) / 2;
+    const int bottom = y + (h + iconH) / 2;          /* ikona vycentrovaná na výšku */
+
+    const epd_color_t on = bars <= kRssiWeakBars && cat.bg != EPD_RED ? EPD_RED : cat.fg;
+    for (int i = 0; i < kRssiBars; i++) {
+        const int bx = left + i * (barW + barGap);
+        const int bh = barMinH + i * barStep;
+        if (i < bars) epd_gfx_fill_rect(c, bx, bottom - bh, barW, bh, on);
+        else          epd_gfx_rect(c, bx, bottom - bh, barW, bh, cat.fg);
+    }
+
+    drawLabel(c, left + iconW + textGap, y, w, h, label, font, on, EPD_ALIGN_LEFT);
+}
+
+/** Spodní řádek: síla signálu u odpovídajícího uzlu, jinak kdy byl naposledy viděn. */
+void drawTileFooter(epd_canvas_t *c, int x, int y, int w, const Room &room, const Category &cat)
+{
+    if (room.status() != Room::Status::Offline) {
+        if (room.rssiDbm() != kRssiUnknown) {
+            drawSignal(c, x, y + kFooterY, w, kFooterH, room.rssiDbm(), cat);
+        }
+        return;
+    }
+
+    if (room.lastSeenUnix() != 0) {
+        char when[32], buf[64];
+        formatDateTime(when, sizeof(when), room.lastSeenUnix());
+        snprintf(buf, sizeof(buf), "naposledy viděn %s", when);
+        drawLabel(c, x, y + kFooterY, w, kFooterH, buf,
+                  &epd_font_inter_regular_16, cat.fg, EPD_ALIGN_CENTER);
+    }
+}
+
 /** Obsah dlaždice bez platného měření. */
-void drawTileNoData(epd_canvas_t *c, int x, int y, int w, int h,
-                    const Room &room, epd_color_t fg)
+void drawTileNoData(epd_canvas_t *c, int x, int y, int w, const Room &room)
 {
     const bool sensorError = room.status() == Room::Status::SensorError;
 
-    drawLabel(c, x, y + 40, w, 120, sensorError ? "chyba čidla" : "žádná data",
+    drawLabel(c, x, y + 40, w, 120, sensorError ? "chyba čidla" : "odpojeno",
               &epd_font_inter_bold_32, EPD_RED, EPD_ALIGN_CENTER);
-
-    /* stáří má smysl jen u uzlu, který odpovídá */
-    if (sensorError) {
-        char buf[32];
-        formatAge(buf, sizeof(buf), room.measurement().ageS);
-        drawLabel(c, x, y + h - 40, w, 32, buf, &epd_font_inter_regular_16, fg, EPD_ALIGN_CENTER);
-    }
 }
 
 /** Obsah dlaždice s platným měřením. */
@@ -154,13 +225,7 @@ void drawTileValues(epd_canvas_t *c, int x, int y, int w,
     formatDecimal(temperature, sizeof(temperature), m.temperatureC, 1);
     formatDecimal(humidity, sizeof(humidity), m.humidityPct, 0);
     snprintf(buf, sizeof(buf), "%s °C   %s %%", temperature, humidity);
-    drawLabel(c, x, y + 188, w, 32, buf, &epd_font_inter_bold_24, cat.fg, EPD_ALIGN_CENTER);
-
-    /* stáří měření; na červeném pozadí zůstává v barvě textu, aby bylo vidět */
-    const bool highlightAge = m.ageS > kAgeOldS && cat.bg != EPD_RED;
-    formatAge(buf, sizeof(buf), m.ageS);
-    drawLabel(c, x, y + 220, w, 24, buf, &epd_font_inter_regular_16,
-              highlightAge ? EPD_RED : cat.fg, EPD_ALIGN_CENTER);
+    drawLabel(c, x, y + 186, w, 32, buf, &epd_font_inter_bold_24, cat.fg, EPD_ALIGN_CENTER);
 }
 
 void drawTile(epd_canvas_t *c, int x, int y, int w, int h, const Room &room)
@@ -179,8 +244,9 @@ void drawTile(epd_canvas_t *c, int x, int y, int w, int h, const Room &room)
     if (room.status() == Room::Status::Ok) {
         drawTileValues(c, x, y, w, room.measurement(), cat);
     } else {
-        drawTileNoData(c, x, y, w, h, room, cat.fg);
+        drawTileNoData(c, x, y, w, room);
     }
+    drawTileFooter(c, x, y, w, room, cat);
 }
 
 /* --------------------------------------------------------------------- graf */

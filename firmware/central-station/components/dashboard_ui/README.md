@@ -25,8 +25,7 @@ extern "C" void app_main(void)
         .co2TrendPpm  = 180,        // změna za 15 min
         .temperatureC = 23.4f,
         .humidityPct  = 45.0f,
-        .ageS         = 3,
-    });
+    }, -67);                        // RSSI odpovědi uzlu [dBm]
 
     dashboard.data.battery   = {.voltageV = 3.92f, .percent = 78};
     dashboard.data.exchanges = {.ok = 1284, .failed = 7};
@@ -81,7 +80,7 @@ Je to obyčejná struktura s hodnotami, bez práce s displejem:
 
 ```cpp
 dashboard.test();                                   // běžný provoz
-dashboard.test(dash::TestScreen::ErrorStates);      // offline, chyba čidla, stará data, slabá baterie
+dashboard.test(dash::TestScreen::ErrorStates);      // odpojeno, chyba čidla, slabý signál, slabá baterie
 dashboard.test(dash::TestScreen::LowBattery);       // výzva k nabití
 ```
 
@@ -115,11 +114,13 @@ Metody pracující s displejem vracejí `esp_err_t`.
 | Metoda | Popis |
 |---|---|
 | `setName(name)` | Název (nejvýš 23 bajtů UTF-8, delší se ořízne). |
-| `setMeasurement(m)` | Aktuální hodnoty; stav `Ok`. |
-| `setSensorError(ageS)` | Uzel odpovídá, ale nemá platné měření („chyba čidla“). |
-| `setOffline()` | Uzel neodpovídá („žádná data“). Výchozí stav. |
+| `setMeasurement(m, rssiDbm)` | Aktuální hodnoty a síla signálu; stav `Ok`. |
+| `setSensorError(rssiDbm)` | Uzel odpovídá, ale nemá platné měření („chyba čidla“). |
+| `setOffline(lastSeenUnix)` | Uzel neodpovídá („odpojeno“). Výchozí stav. |
 | `setHistory(values, count)` | Historie CO₂ pro graf. |
-| `name()`, `status()`, `measurement()`, `history()` | Čtení hodnot. |
+| `name()`, `status()`, `measurement()`, `rssiDbm()`, `lastSeenUnix()`, `history()` | Čtení hodnot. |
+
+`rssiDbm` je nepovinné; `dash::kRssiUnknown` (0) znamená „nezobrazovat“. `lastSeenUnix` je unixový čas (UTC), kdy uzel naposledy odpověděl; 0 nebo čas před rokem 2024 (nesynchronizované hodiny) znamená „neznámo“ a nic se nevypíše.
 
 Podrobnosti jsou v [`dashboard_ui.hpp`](include/dashboard_ui.hpp) a [`dashboard_data.hpp`](include/dashboard_data.hpp).
 
@@ -147,43 +148,71 @@ Podrobnosti jsou v [`dashboard_ui.hpp`](include/dashboard_ui.hpp) a [`dashboard_
 | pod 1000 | bílá | V POŘÁDKU |
 | 1000–1499 | žlutá | VYVĚTRAT |
 | 1500 a víc | červená | NAD LIMITEM |
-| offline / chyba čidla | bílá | BEZ DAT |
+| odpojeno / chyba čidla | bílá | BEZ DAT |
 
-Dále se zvýrazní:
+Spodní řádek dlaždice:
 
-- měření starší než 30 min (červený text, kromě červené dlaždice),
-- baterie pod 20 % (žlutý text v záhlaví).
+- **uzel odpovídá** (`Ok`, `SensorError`): ikona signálu se čtyřmi čárkami a slovní hodnocení,
+- **uzel odpojený** (`Offline`): „naposledy viděn 28. 11. v 9:42“, jen pokud je čas známý.
+
+| RSSI [dBm] | Čárky | Text |
+|---|---|---|
+| −60 a víc | 4 | výborný signál |
+| −70 až −61 | 3 | dobrý signál |
+| −80 až −71 | 2 | dostatečný signál |
+| −90 až −81 | 1 | slabý signál (červeně) |
+| pod −90 | 0 | téměř bez signálu (červeně) |
+
+Datum a čas se vypisují v místním čase podle proměnné prostředí `TZ`. Aplikace ji nastaví jednou po startu, jinak se ukáže UTC:
+
+```cpp
+setenv("TZ", "CET-1CEST,M3.5.0,M10.5.0/3", 1);
+tzset();
+```
+
+Baterie pod 20 % se zvýrazní žlutým textem v záhlaví.
 
 Šipka trendu: `→` do ±40 ppm za 15 min, `↗`/`↘` nad 40, `↑`/`↓` nad 150.
 
-Prahy CO₂ jsou v [`dashboard_data.hpp`](include/dashboard_data.hpp), ostatní na začátku [`dashboard_render.cpp`](src/dashboard_render.cpp). Popisky svislé osy grafu (400, 1000, 1500) jsou zapsané zvlášť v `drawChartAxes()`.
+Prahy CO₂ jsou v [`dashboard_data.hpp`](include/dashboard_data.hpp), ostatní (baterie, trend, signál) na začátku [`dashboard_render.cpp`](src/dashboard_render.cpp). Popisky svislé osy grafu (400, 1000, 1500) jsou zapsané zvlášť v `drawChartAxes()`.
 
-## Napojení na protokol ESP-NOW
+## Napojení na ESP-NOW
 
-Příklad převodu zprávy `let_resp_t` z [`let_proto.hpp`](../../../common/let_proto.hpp). Které příznaky znamenají chybu čidla, rozhoduje aplikace; tohle je jen návrh.
+Příklad převodu výstupu `EspNowManager::sync()` z komponenty [`espnow_manager`](../espnow_manager/). Které příznaky (`LET_E_*` z [`let_proto.hpp`](../../../common/let_proto.hpp)) znamenají chybu čidla, rozhoduje aplikace; tohle je jen návrh.
+
+Čas posledního kontaktu si musí pamatovat aplikace, aby přežil deep sleep (`RTC_DATA_ATTR`). Bez synchronizovaných hodin se nevypíše nic.
 
 ```cpp
-void applyResponse(dash::DashboardData &data, const let_resp_t &resp)
+RTC_DATA_ATTR static uint32_t lastSeenUnix[dash::kRoomCount];
+
+void applySync(dash::DashboardData &data, const EspNowManager::recv_data &rx)
 {
-    // node_id uzlů je 1-3, index učebny 0-2
-    const int index = resp.hdr.node_id - 1;
-    if (index < 0 || index >= static_cast<int>(dash::kRoomCount)) return;
-    dash::Room &room = data.rooms[index];
+    const uint32_t now = static_cast<uint32_t>(time(nullptr));
 
-    const uint16_t fatal = LET_E_SENSOR_NO_RESP | LET_E_CRC |
-                           LET_E_NOT_READY | LET_E_OUT_OF_RANGE;
-    if (resp.err_flags & fatal) {
-        room.setSensorError(resp.age_s);
-        return;
+    // pole recv_data se indexují node_id - 1, stejně jako učebny
+    for (size_t i = 0; i < dash::kRoomCount; i++) {
+        dash::Room &room = data.rooms[i];
+
+        if (!rx.valid[i]) {
+            room.setOffline(lastSeenUnix[i]);
+            continue;
+        }
+        lastSeenUnix[i] = now;
+
+        const uint16_t fatal = LET_E_SENSOR_NO_RESP | LET_E_CRC |
+                               LET_E_NOT_READY | LET_E_OUT_OF_RANGE;
+        if (rx.err_flags[i] & fatal) {
+            room.setSensorError(rx.RSSI[i]);
+            continue;
+        }
+
+        room.setMeasurement({
+            .co2Ppm       = rx.co2_ppm[i],
+            .co2TrendPpm  = rx.co2_delta_15m[i],
+            .temperatureC = rx.temp_c_x100[i] / 100.0f,
+            .humidityPct  = rx.rh_x100[i] / 100.0f,
+        }, rx.RSSI[i]);
     }
-
-    room.setMeasurement({
-        .co2Ppm       = resp.co2_ppm,
-        .co2TrendPpm  = resp.co2_delta_15m,
-        .temperatureC = resp.temp_c_x100 / 100.0f,
-        .humidityPct  = resp.rh_x100 / 100.0f,
-        .ageS         = resp.age_s,
-    });
 }
 ```
 

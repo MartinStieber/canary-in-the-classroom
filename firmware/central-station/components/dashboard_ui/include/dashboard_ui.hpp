@@ -10,7 +10,8 @@
  *   dash::Room &room = dashboard.data.rooms[0];
  *   room.setName("SE3.143");
  *   room.setMeasurement({.co2Ppm = 1234, .co2TrendPpm = 180,
- *                        .temperatureC = 23.4f, .humidityPct = 45.0f, .ageS = 3});
+ *                        .temperatureC = 23.4f, .humidityPct = 45.0f},
+ *                       -67);  // RSSI [dBm]
  *   dashboard.data.battery = {.voltageV = 3.92f, .percent = 78};
  *
  *   ESP_ERROR_CHECK(dashboard.refresh());

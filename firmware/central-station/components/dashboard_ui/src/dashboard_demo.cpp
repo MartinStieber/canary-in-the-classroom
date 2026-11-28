@@ -44,6 +44,7 @@ void fillDemoData(DashboardData &data)
     static constexpr const char *names[kRoomCount] = { "SE3.143", "SE3.144", "SE3.145" };
     static constexpr float temperatures[kRoomCount] = { 22.4f, 21.8f, 24.1f };
     static constexpr float humidities[kRoomCount] = { 41.0f, 47.0f, 52.0f };
+    static constexpr std::int8_t rssi[kRoomCount] = { -54, -68, -77 };
 
     for (std::size_t i = 0; i < kRoomCount; i++) {
         Room::History history;
@@ -61,8 +62,7 @@ void fillDemoData(DashboardData &data)
             .co2TrendPpm = static_cast<std::int16_t>((now - previous) * 3 / 2),  /* 10 -> 15 min */
             .temperatureC = temperatures[i],
             .humidityPct = humidities[i],
-            .ageS = static_cast<std::uint32_t>(120 + 60 * i),
-        });
+        }, rssi[i]);
 
         /* simulovaný noční výpadek prostředního uzlu (2 h) */
         if (i == 1) {
@@ -77,15 +77,14 @@ void fillDemoData(DashboardData &data)
 
 void applyErrorStates(DashboardData &data)
 {
-    data.rooms[0].setOffline();
-    data.rooms[1].setSensorError(4000);
+    data.rooms[0].setOffline(1795855320);     /* 28. 11. 2026 8:42 UTC = 9:42 SEČ */
+    data.rooms[1].setSensorError(-86);
     data.rooms[2].setMeasurement({
         .co2Ppm = 1100,
         .co2TrendPpm = -200,
         .temperatureC = 24.1f,
         .humidityPct = 52.0f,
-        .ageS = 2000,
-    });
+    }, -93);
     data.battery.percent = 10;
 }
 

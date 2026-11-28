@@ -27,13 +27,21 @@ inline constexpr int kCo2WarnPpm = 1000;
 /** Od této koncentrace CO2 [ppm] je dlaždice červená ("NAD LIMITEM"). */
 inline constexpr int kCo2LimitPpm = 1500;
 
+/** Hodnota RSSI "neznámo" (skutečné RSSI je vždy záporné). */
+inline constexpr std::int8_t kRssiUnknown = 0;
+
+/**
+ * Unixové časy menší než tato hodnota (1. 1. 2024) se berou jako neznámé:
+ * hodiny ESP32 bez synchronizace začínají v roce 1970.
+ */
+inline constexpr std::uint32_t kMinValidUnixTime = 1704067200;
+
 /** Aktuální měření jedné učebny. */
 struct Measurement {
     std::uint16_t co2Ppm = 0;       /**< Koncentrace CO2 [ppm] */
     std::int16_t co2TrendPpm = 0;   /**< Změna CO2 za posledních 15 min [ppm] */
     float temperatureC = 0.0f;      /**< Teplota [°C] */
     float humidityPct = 0.0f;       /**< Relativní vlhkost [%] */
-    std::uint32_t ageS = 0;         /**< Stáří měření [s] */
 };
 
 /** Stav baterie panelu. */
@@ -52,7 +60,7 @@ struct ExchangeStats {
 class Room {
 public:
     enum class Status : std::uint8_t {
-        Offline,        /**< Uzel neodpovídá ("žádná data") */
+        Offline,        /**< Uzel neodpovídá ("odpojeno") */
         SensorError,    /**< Uzel odpovídá, ale nemá platné měření ("chyba čidla") */
         Ok,             /**< Platné měření */
     };
@@ -66,14 +74,24 @@ public:
      */
     void setName(const char *name);
 
-    /** @brief Nastaví aktuální měření a přepne učebnu do stavu Ok. */
-    void setMeasurement(const Measurement &measurement);
+    /**
+     * @brief Nastaví aktuální měření a přepne učebnu do stavu Ok.
+     * @param rssiDbm  síla signálu odpovědi uzlu [dBm], kRssiUnknown = nezobrazovat
+     */
+    void setMeasurement(const Measurement &measurement, std::int8_t rssiDbm = kRssiUnknown);
 
-    /** @brief Přepne do stavu SensorError. @p ageS je stáří posledního platného měření. */
-    void setSensorError(std::uint32_t ageS);
+    /**
+     * @brief Přepne do stavu SensorError (uzel odpovídá, čidlo ne).
+     * @param rssiDbm  síla signálu odpovědi uzlu [dBm], kRssiUnknown = nezobrazovat
+     */
+    void setSensorError(std::int8_t rssiDbm = kRssiUnknown);
 
-    /** @brief Přepne do stavu Offline (výchozí stav). */
-    void setOffline();
+    /**
+     * @brief Přepne do stavu Offline (výchozí stav).
+     * @param lastSeenUnix  kdy uzel naposledy odpověděl (unixový čas, UTC);
+     *                      0 nebo cokoli pod kMinValidUnixTime = neznámo, nezobrazí se
+     */
+    void setOffline(std::uint32_t lastSeenUnix = 0);
 
     /**
      * @brief Nahradí celou historii pro graf.
@@ -89,14 +107,20 @@ public:
 
     const char *name() const { return name_.data(); }
     Status status() const { return status_; }
-    /** Platí celé jen ve stavu Ok; ve stavu SensorError jen ageS. */
+    /** Platí jen ve stavu Ok. */
     const Measurement &measurement() const { return measurement_; }
+    /** Platí jen ve stavech Ok a SensorError; jinak kRssiUnknown. */
+    std::int8_t rssiDbm() const { return rssiDbm_; }
+    /** Platí jen ve stavu Offline; 0 = neznámo. */
+    std::uint32_t lastSeenUnix() const { return lastSeenUnix_; }
     const History &history() const { return history_; }
 
 private:
     std::array<char, kRoomNameSize> name_{};
     Status status_ = Status::Offline;
     Measurement measurement_{};
+    std::int8_t rssiDbm_ = kRssiUnknown;
+    std::uint32_t lastSeenUnix_ = 0;
     History history_{};
 };
 

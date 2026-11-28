@@ -10,22 +10,27 @@ void Room::setName(const char *name)
     std::snprintf(name_.data(), name_.size(), "%s", name ? name : "");
 }
 
-void Room::setMeasurement(const Measurement &measurement)
+void Room::setMeasurement(const Measurement &measurement, std::int8_t rssiDbm)
 {
     measurement_ = measurement;
+    rssiDbm_ = rssiDbm;
+    lastSeenUnix_ = 0;
     status_ = Status::Ok;
 }
 
-void Room::setSensorError(std::uint32_t ageS)
+void Room::setSensorError(std::int8_t rssiDbm)
 {
     measurement_ = {};
-    measurement_.ageS = ageS;
+    rssiDbm_ = rssiDbm;
+    lastSeenUnix_ = 0;
     status_ = Status::SensorError;
 }
 
-void Room::setOffline()
+void Room::setOffline(std::uint32_t lastSeenUnix)
 {
     measurement_ = {};
+    rssiDbm_ = kRssiUnknown;
+    lastSeenUnix_ = lastSeenUnix >= kMinValidUnixTime ? lastSeenUnix : 0;
     status_ = Status::Offline;
 }
 
