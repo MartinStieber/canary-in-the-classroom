@@ -41,11 +41,11 @@ Schéma zapojení viz `../../hardware/`.
 - [ ] **Baterie:** pin (GPIO9) a dělič (poměr 1,769) v `main.cpp` jsou označené jako neověřené. Ověřit podle schématu ESPinku a multimetrem.
 - [ ] **MAC adresy:** v `let_proto.hpp` jsou zástupné (`24:6F:28:00:00:0X`). Doplnit skutečné z desek.
 - [ ] **Názvy učeben:** `kRoomNames` v `main.cpp` je zástupné ("Učebna 1" až 3).
-- [ ] **Čas:** nikde se nenastavuje (žádné SNTP), takže `time(nullptr)` vrací rok 1970 a "naposledy viděn" se nevypíše. Řeší cloud (`server_unix`, viz níže), nebo SNTP.
+- [ ] **Čas:** nikde se nenastavuje (žádné SNTP), takže `time(nullptr)` vrací rok 1970 a "naposledy viděn" se nevypíše. Rozhodnuto: **hodiny drží RTC, synchronizace ze `server_unix` při každém nahrání** (varianta 2, viz "Čas panelu a čas slotů" a "Energetická bilance").
 - [ ] **Strategie překreslování:** teď se displej překreslí v každém cyklu (10 min). Zadání připouští překreslovat jen při změně kategorie nebo trendu, ale data nesmí být starší než 30 min a plné překreslení musí být aspoň jednou za 24 h.
 - [ ] **Po podpětí** se panel podle kódu budí dál každých 10 min, jen aby změřil baterii. Zvážit delší spánek.
 - [ ] **ESP-NOW vůči druhému týmu:** kanál (`CHANNEL` = 1) a šifrování (`peerInfo.encrypt = false`) domluvit s druhým týmem.
-- [ ] **Měření odběru** a energetická bilance (společně s rolí "Napájení a měření").
+- [ ] **Měření odběru** (společně s rolí "Napájení a měření"): proud celé desky ve spánku, energie jednoho překreslení a jednoho nahrání. Odhad je v kapitole "Energetická bilance".
 - [ ] **Integrační test** se skutečnými uzly (k 2026-11-28 je `sensor-node` jen blink).
 - [ ] Zkontrolovat zbývající zásobník hlavního tasku (`uxTaskGetStackHighWaterMark`), výchozí je 3584 B.
 - [ ] **Cloud:** viz další kapitola.
@@ -83,7 +83,8 @@ Bonus ze zadání (bod 8): ukládat data na cloud pro pozdější analýzu (bod 
 - Horní mez: uzel drží jen 24 h, takže mezi dvěma úspěšnými nahráními nesmí uplynout 24 h. 6 h nechává prostor pro několik opakování.
 - Po neúspěchu: další pokus za 2^selhání cyklů, nejvýš za 36 cyklů (počítadlo selhání v RTC). Nikdy víc než **jeden pokus za cyklus**.
 - Nenahrávat při nízké baterii (práh doplnit, nad `kBatteryCriticalV`).
-- Orientační energie jednoho nahrání: `E = I × t`. Pro hrubý řád počítejme s 5 s při 150 mA (obecný odhad, **neměřeno**) = asi 0,2 mAh, tedy asi 0,8 mAh za den při 4 nahráních z 4000 mAh. Skutečnou hodnotu změřit.
+- Orientační energie jednoho nahrání: `E = I × t`. Odhad 6 s při průměrných ~120 mA (**neměřeno**) = asi 0,2 mAh (rozsah 0,1–0,42 mAh), tedy asi 0,8 mAh za den při 4 nahráních. Skutečnou hodnotu změřit.
+- Nahrávat v každém cyklu se nevyplatí, viz "Energetická bilance".
 
 ### Čas panelu a čas slotů
 
@@ -93,13 +94,43 @@ Uzly ani panel nemají skutečný čas, takže ho dodává server:
 2. Server bere nejnovější slot (`last_seq`, tedy `first_seq + počet − 1`) jako aktuální a starší sloty podepíše po 10 minutách dozadu:
    `ts(seq) = floor10(server_now) − (last_seq − seq) × 600`, kde `floor10` zaokrouhlí dolů na 10 minut (`:00`, `:10`, `:20` ...).
 3. Panel nastaví systémový čas (`settimeofday`) a **stejným pravidlem** spočítá popisky osy grafu (např. `−6 h` a pod tím `7:20`). Server i panel tak vychází ze stejného času a stejné mřížky.
+4. Mezi dvěma nahráními čas drží RTC (varianta 2): ESP-IDF jím udržuje systémový čas i přes deep sleep, takže stačí volat `time()`. Po každém úspěšném nahrání se čas znovu srovná podle `server_unix`.
 
 Přesnost je nejvýš jeden slot (10 min): nejnovější uzavřený slot skončil před 0 až 10 minutami, ne přesně "teď". Pro analýzu po hodinách to nevadí. Specifikace v `common` nic nepřidává a nic se v ní měnit nemusí.
 
 Co z toho plyne pro panel:
 - Do prvního úspěšného nahrání panel čas nezná. **Proto nahrát hned v prvním cyklu po zapnutí** (RTC počítadla jsou po zapnutí nulová), ne až za 6 h.
-- Popisky osy dávají smysl jen s platným časem. Bez něj nechat jen relativní osu ze zadání (`−24 h … teď`).
-- Neověřeno: jestli čas přežije deep sleep a jak moc driftuje za 6 h (závisí na zdroji RTC hodin). Pro popisky po 10 minutách by měla stačit i odchylka v řádu minut, ale změřit. Případně synchronizovat častěji.
+- Popisky osy dávají smysl jen s platným časem. Bez něj (po zapnutí před prvním nahráním, při neúspěchu) nechat jen relativní osu ze zadání (`−24 h … teď`).
+- RTC čas přežije deep sleep a reset, **ne však úplné odpojení napájení** (power-on reset). Proto první nahrání hned po zapnutí.
+- Drift RTC: dokumentace ESP-IDF u interního RC oscilátoru uvádí řádově sekundy za den a závislost na teplotě. Za 6 h to bude nejvýš pár sekund. I kdyby byl drift 1 %, je to 3,6 min za 6 h, tedy méně než zrnitost slotů (10 min). Přesnost popisků proto určuje zrnitost slotů, ne hodiny.
+- Volitelně `CONFIG_RTC_CLK_SRC_INT_8MD256` (stabilnější zdroj, +5 µA, tedy +0,12 mAh/den). Zatím není potřeba.
+- Neověřeno: skutečný drift na desce (změřit) a jestli to s Wi-Fi/ESP-NOW nic nekazí.
+
+### Energetická bilance (odhad, neměřeno)
+
+Odhad pro 144 cyklů za den, využitelných ~3400 mAh z 4000 mAh (cutoff 3,4 V, ztráty), proud brán přímo z baterie. **Všechny vstupy kromě spánku čipu jsou odhad**, deska ESPink nemá v dokumentaci uvedený odběr ve spánku.
+
+| Položka | Předpoklad | Na cyklus | Za den |
+|---|---|---|---|
+| Deep sleep celé desky | 50 µA (neověřeno, reálně 10 µA až 1 mA) | | 1,2 mAh |
+| ESP-NOW sync | 1,5 s × 100 mA | 0,042 mAh | 6,0 mAh |
+| Překreslení displeje | 20 s × 30 mA (ESP ~20 mA + panel ~10 mA) | 0,167 mAh | 24,0 mAh |
+| Nahrání na server | 6 s × 120 mA | 0,2 mAh | viz níže |
+
+Podklady: modul ESP32-S3 ve spánku 8,14 µA (čip až 7 µA), aktivní ~24 mA (dokumentace ESP-IDF); analogický 7,5" panel 8 mA (max 12 mA), 26,4 mW, 13–18 s na update (specifikace GDEW075C64, **ne** GDEM075F53, čtyřbarevný bude spíš náročnější). Proud Wi-Fi je z paměti, ne z datasheetu.
+
+Tři varianty času:
+
+| Varianta | Nahrání/den | Spotřeba | Výdrž | Poznámka |
+|---|---|---|---|---|
+| 1: relativní osa, bez hodin | 4 | ~32 mAh/den | ~105 dní | bez popisků času |
+| **2: RTC hodiny + synchronizace při nahrání (zvoleno)** | 4 | ~32 mAh/den | ~105 dní | popisky ±10 min, čas ztracen jen při odpojení napájení |
+| 3: nahrání každý cyklus | 144 | ~60 mAh/den | ~57 dní (37–75) | stejná přesnost popisků jako varianta 2 |
+
+Závěry:
+- Displej dělá ~77 % spotřeby. Největší páka je strategie překreslování: překreslit jen každý 3. cyklus (nebo při změně kategorie) dá u varianty 2 asi 16 mAh/den, tedy ~210 dní. Plné překreslení aspoň jednou za 24 h zůstává.
+- Proud celé desky ve spánku je největší neznámá: při 0,5 mA místo 50 µA klesne výdrž varianty 2 na ~80 dní.
+- Nahrání na výdrž varianty 2 skoro nemá vliv, na variantu 3 rozhodující.
 
 ### Struktury zpráv
 
@@ -222,12 +253,12 @@ Navrhuji složku `cloud/` v kořeni repa (TypeScript Worker, `wrangler.toml`, `s
 
 ### TODO (cloud)
 
-- [ ] Nahrát hned v prvním cyklu po zapnutí (kvůli času) a v dashboardu doplnit popisky osy (`−6 h` + čas), když je čas platný.
+- [ ] Nahrát hned v prvním cyklu po zapnutí (kvůli času) a v dashboardu doplnit popisky osy (`−6 h` + čas), když je čas platný. Mezi nahráními čas drží RTC.
 - [ ] IoT síť v učebnách: zabezpečení, registrace MAC, přístup ven na 443.
 - [ ] Vytvořit D1 databázi a Worker, nasadit schéma.
 - [ ] Napsat `/v1/ingest`, `/v1/export` a otestovat přes `curl` se syntetickými daty (bez hardwaru).
 - [ ] `cloud_uploader` + `secrets.example.hpp` + zapojení do `main.cpp`.
-- [ ] Ověřit, jestli čas přežije deep sleep a jak driftuje za 6 h, a jestli je `dashboard.end()` bezpečné volat dvakrát.
-- [ ] Změřit odběr nahrání a upravit `kUploadEveryCycles`.
+- [ ] Změřit drift RTC za 6 h na desce (čas přes deep sleep přežije podle dokumentace) a ověřit, jestli je `dashboard.end()` bezpečné volat dvakrát.
+- [ ] Změřit odběr nahrání, spánku celé desky a překreslení, upravit `kUploadEveryCycles` a energetickou bilanci.
 - [ ] Změřit paměť (halda) při TLS spojení.
-- [ ] Doplnit do dokumentace pro hodnocení (energetická bilance, popis protokolu cloudu).
+- [ ] Doplnit do dokumentace pro hodnocení (změřená energetická bilance místo odhadu, popis protokolu cloudu).
