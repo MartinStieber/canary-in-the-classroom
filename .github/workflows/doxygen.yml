@@ -1,0 +1,48 @@
+name: Doxygen
+
+on:
+  push:
+    branches: [main]
+    paths: ['firmware/**', '.github/workflows/doxygen.yml']
+  pull_request:
+    paths: ['firmware/**', '.github/workflows/doxygen.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Instalace Doxygenu a Graphvizu
+        run: sudo apt-get update && sudo apt-get install -y doxygen graphviz
+
+      - name: Generování dokumentace
+        working-directory: firmware
+        run: doxygen Doxyfile
+
+      - uses: actions/upload-pages-artifact@v5
+        if: github.event_name != 'pull_request'
+        with:
+          path: firmware/build/html
+
+  deploy:
+    # U pull requestu se jen ověří sestavení, publikuje se pouze z main
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
