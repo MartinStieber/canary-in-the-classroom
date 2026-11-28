@@ -1,0 +1,37 @@
+# Spouštět ze složky firmware/:  doxygen Doxyfile
+# Neuvedené volby mají výchozí hodnoty.
+PROJECT_NAME           = "canary-in-the-classroom"
+PROJECT_BRIEF          = "Firmware monitoru kvality vzduchu v učebnách"
+OUTPUT_DIRECTORY       = build
+OUTPUT_LANGUAGE        = Czech
+
+# Vstup: celá složka firmware/, nové komponenty se přidají samy
+INPUT                  = .
+RECURSIVE              = YES
+FILE_PATTERNS          = *.c *.h *.cpp *.hpp *.md
+EXCLUDE_PATTERNS       = */.pio/* \
+                         */build/* \
+                         */managed_components/* \
+                         */fonts/* \
+                         */examples/* \
+                         */host/* \
+                         */tools/* \
+                         */CHANGELOG.md \
+                         */secrets*.h
+USE_MDFILE_AS_MAINPAGE = $(PWD)/README.md
+STRIP_FROM_PATH        = .
+
+# Zobrazit i zatím nezdokumentovaný kód
+EXTRACT_ALL            = YES
+EXTRACT_STATIC         = YES
+JAVADOC_AUTOBRIEF      = YES
+SOURCE_BROWSER         = YES
+
+GENERATE_HTML          = YES
+GENERATE_LATEX         = NO
+GENERATE_TREEVIEW      = YES
+
+HAVE_DOT               = YES
+DOT_IMAGE_FORMAT       = svg
+QUIET                  = YES
+WARN_LOGFILE           =
