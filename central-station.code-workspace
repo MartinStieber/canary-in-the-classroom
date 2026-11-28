@@ -3,6 +3,9 @@
     { "name": "central-station (panel)", "path": "firmware/central-station" },
     { "name": "common (protokol)", "path": "firmware/common" }
   ],
+  "settings": {
+    "C_Cpp.default.intelliSenseMode": "linux-gcc-x86"
+  },
   "extensions": {
     "recommendations": ["platformio.platformio-ide"]
   }

@@ -26,6 +26,7 @@
 #define LET_VERSION    1
 #define LET_TEAM_ID    1
 #define LET_NODE_PANEL 0        // node_id panelu; uzly mají 1-3 (učebna)
+#define CHANNEL        1        // Wi-Fi kanál, na kterém ESP-NOW běží
 
 enum { LET_MSG_REQ = 0x01, LET_MSG_RESP = 0x02, LET_MSG_HIST = 0x03 };
 
@@ -43,6 +44,11 @@ enum { LET_MSG_REQ = 0x01, LET_MSG_RESP = 0x02, LET_MSG_HIST = 0x03 };
 
 #define LET_HIST_SLOTS   144  // 24 h po 10 min
 #define LET_HIST_PER_MSG 100
+
+#define NODE_0_MAC {0x24, 0x6F, 0x28, 0x00, 0x00, 0x00}  // MAC uzlu 0 (v PDF: 24:6F:28:00:00:00)
+#define NODE_1_MAC {0x24, 0x6F, 0x28, 0x00, 0x00, 0x01}  // MAC uzlu 1 (v PDF: 24:6F:28:00:00:01)
+#define NODE_2_MAC {0x24, 0x6F, 0x28, 0x00, 0x00, 0x02}  // MAC uzlu 2 (v PDF: 24:6F:28:00:00:02)
+#define NODE_3_MAC {0x24, 0x6F, 0x28, 0x00, 0x00, 0x03}  // MAC uzlu 3 (v PDF: 24:6F:28:00:00:03)
 
 // Společná hlavička každé zprávy (8 B).
 typedef struct __attribute__((packed)) {
