@@ -54,6 +54,9 @@ export class Canary {
     this.pos = null;
     this.perch = null;
     this.flying = false;
+    // Do načtení dat (arrive()) je kanárek schovaný: stránka se ještě
+    // přeskládá a místo vybrané teď by pak bylo kdekoli uprostřed.
+    this.arrived = false;
     this.enabled = localStorage.getItem("canary.bird") !== "off";
     this.timers = [];
 
@@ -61,6 +64,7 @@ export class Canary {
     this.bird = h("button.canary-bird", { type: "button", "aria-label": t("bird.sr") }, birdSvg());
     this.el = h("div.canary", { "data-mood": this.mood }, this.bubble, this.bird);
     this.bird.addEventListener("click", () => this.poke());
+    this.el.style.visibility = "hidden";
     document.body.append(this.el);
 
     // Po dorolování (a při dlouhém rolování nejpozději po 1,5 s) zkontrolovat,
@@ -88,8 +92,32 @@ export class Canary {
     this.el.hidden = !on;
     if (on) {
       this.startLoops();
-      requestAnimationFrame(() => this.goTo(this.pickPerch(), true));
+      if (this.arrived) requestAnimationFrame(() => this.goTo(this.pickPerch(true), true));
     } else this.stopLoops();
+  }
+
+  /**
+   * Po načtení stránky: přiletí zpod hlavičky na náhodné místo v horní části
+   * okna. Volá main.js, až jsou vykreslená data (stránka má konečnou výšku).
+   */
+  arrive() {
+    if (this.arrived) return;
+    this.arrived = true;
+    this.el.style.visibility = "";
+    if (!this.enabled) return;
+    const perch = this.pickPerch(true);
+    if (!perch) return;
+    const target = this.perchPoint(perch);
+    if (reducedMotion()) return this.goTo(perch, true);
+    // Start těsně nad viditelnou částí (pod hlavičkou), z náhodné strany.
+    const z = this.viewZone();
+    const fromLeft = Math.random() < 0.5;
+    const x = scrollX + (fromLeft ? Math.random() * z.right * 0.3 : z.right * (0.7 + Math.random() * 0.3) - W);
+    this.place({ x, y: scrollY + z.top - H - 6 }, target.x >= x ? 1 : -1);
+    this.perch = perch;
+    this.fly(this.pos, target);
+    // Hláška k náladě (setMood ji před příletem nechal být).
+    if (this.mood !== "happy") setTimeout(() => this.say(this.message, 6000), 2200);
   }
 
   setMood(mood, message) {
@@ -98,7 +126,7 @@ export class Canary {
     this.message = message;
     this.el.dataset.mood = mood;
     this.bird.setAttribute("aria-label", t("bird.aria", { msg: message }));
-    if (!this.enabled) return;
+    if (!this.enabled || !this.arrived) return;
     if (changed) {
       this.goTo(this.pickPerch());
       if (mood !== "happy") setTimeout(() => this.say(message, 6000), 1600);
@@ -132,7 +160,13 @@ export class Canary {
     return y >= z.top - 4 && y + H <= z.bottom && x >= z.left - 4 && x + W <= z.right + 4;
   }
 
-  pickPerch(exclude) {
+  /**
+   * @param arg  true = jen horní část okna (přílet po načtení),
+   *             jinak místo, které se má vynechat (aby přesedl jinam)
+   */
+  pickPerch(arg) {
+    const upper = arg === true;
+    const exclude = upper ? null : arg;
     const z = this.viewZone();
     const all = this.getPerches()
       .filter((p) => p.el.isConnected && p.el !== exclude?.el && !p.el.closest(".top, .filters"))
@@ -141,6 +175,10 @@ export class Canary {
     // Celý kanárek (nad hranou prvku) se musí vejít do viditelné části okna.
     const visible = all.filter((p) => p.rect.top - FEET_Y >= z.top + 8 && p.rect.top <= z.bottom - 24);
     let pool = visible;
+    if (upper) {
+      const top = visible.filter((p) => p.rect.top <= z.top + (z.bottom - z.top) * 0.55);
+      if (top.length) pool = top;
+    }
     if (!pool.length) {
       // Nic v okně: nejbližší místo k oknu (zbytek dořeší další rolování).
       const mid = (z.top + z.bottom) / 2;
@@ -166,14 +204,14 @@ export class Canary {
 
   /** Když kanárek není celý vidět (nebo jeho místo zmizelo), přiletí jinam. */
   ensureVisible() {
-    if (!this.enabled || this.flying || !this.pos) return;
+    if (!this.enabled || !this.arrived || this.flying || !this.pos) return;
     if (this.perch?.el.isConnected && this.isVisible()) return;
     const next = this.pickPerch();
     if (next) this.goTo(next, false, true);
   }
 
   reposition() {
-    if (!this.enabled || this.flying || !this.perch) return;
+    if (!this.enabled || !this.arrived || this.flying || !this.perch) return;
     if (!this.perch.el.isConnected) return this.ensureVisible(); // místo zmizelo (překreslení)
     this.place(this.perchPoint(this.perch));
   }

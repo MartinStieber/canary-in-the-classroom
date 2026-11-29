@@ -133,6 +133,8 @@ async function loadAll() {
     handleError(e);
   } finally {
     document.body.classList.remove("loading");
+    // Kanárek přiletí, až má stránka konečnou výšku (i když se data nenačetla).
+    requestAnimationFrame(() => canary?.arrive());
   }
 }
 
