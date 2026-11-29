@@ -3,14 +3,19 @@
 //
 // Nálady: happy (zpívá), warn (ovívá se), limit (točí se mu hlava), sleep (spí, bez dat).
 
+import { t } from "./i18n.js";
 import { h, reducedMotion } from "./util.js";
 
-const W = 64; // šířka v px při měřítku 1 (viewBox 64 × 56, nohy dole na y = 50)
-const FEET_Y = 50;
+// Kreslený ve viewBoxu 64 × 56 (nohy dole na y = 50), na stránce zvětšený.
+// Při změně měřítka upravit i .canary a .canary-bubble v app.css.
+const SCALE = 1.3;
+const W = 64 * SCALE;
+const H = 56 * SCALE;
+const FEET_Y = 50 * SCALE;
 
 function birdSvg() {
   // Kreslený čelem doprava; otočení zajistí transform na obalu.
-  return h("svg.canary-svg", { viewBox: "0 0 64 56", width: W, height: 56, "aria-hidden": "true" },
+  return h("svg.canary-svg", { viewBox: "0 0 64 56", width: W, height: H, "aria-hidden": "true" },
     h("g.c-legs",
       h("path", { d: "M27 43 L26 50 M32 43 L33 50 M23.5 50 h5 M30.5 50 h5" }),
     ),
@@ -53,17 +58,26 @@ export class Canary {
     this.timers = [];
 
     this.bubble = h("div.canary-bubble", { role: "status" });
-    this.bird = h("button.canary-bird", { type: "button", "aria-label": "Kanárek" }, birdSvg());
+    this.bird = h("button.canary-bird", { type: "button", "aria-label": t("bird.sr") }, birdSvg());
     this.el = h("div.canary", { "data-mood": this.mood }, this.bubble, this.bird);
     this.bird.addEventListener("click", () => this.poke());
     document.body.append(this.el);
 
-    let scrollTimer;
+    // Po dorolování (a při dlouhém rolování nejpozději po 1,5 s) zkontrolovat,
+    // jestli je kanárek celý vidět; když ne, přiletí k novému místu.
+    let settleTimer, maxTimer;
     addEventListener("scroll", () => {
-      clearTimeout(scrollTimer);
-      scrollTimer = setTimeout(() => this.ensureVisible(), 700);
+      clearTimeout(settleTimer);
+      settleTimer = setTimeout(() => { clearTimeout(maxTimer); maxTimer = null; this.ensureVisible(); }, 300);
+      maxTimer ??= setTimeout(() => { maxTimer = null; this.ensureVisible(); }, 1500);
     }, { passive: true });
     addEventListener("resize", () => this.reposition());
+    // Stránka se přeskládá (načtení dat, tabulka, přepnutí jazyka): sednout zpět na hranu.
+    let layoutRaf = 0;
+    new ResizeObserver(() => {
+      cancelAnimationFrame(layoutRaf);
+      layoutRaf = requestAnimationFrame(() => this.reposition());
+    }).observe(document.body);
     document.addEventListener("visibilitychange", () => (document.hidden ? this.stopLoops() : this.startLoops()));
     this.setEnabled(this.enabled);
   }
@@ -83,7 +97,7 @@ export class Canary {
     this.mood = mood;
     this.message = message;
     this.el.dataset.mood = mood;
-    this.bird.setAttribute("aria-label", `Kanárek: ${message}`);
+    this.bird.setAttribute("aria-label", t("bird.aria", { msg: message }));
     if (!this.enabled) return;
     if (changed) {
       this.goTo(this.pickPerch());
@@ -93,35 +107,74 @@ export class Canary {
 
   // --------------------------------------------------------------- místa
 
+  /**
+   * Svislá část okna, kde je kanárek opravdu vidět: pod hlavičkou a pod
+   * filtrem, když je přilepený nahoře (oba jsou nad kanárkem).
+   */
+  viewZone() {
+    let top = 0;
+    for (const el of document.querySelectorAll(".top, .filters")) {
+      const cs = getComputedStyle(el);
+      if (cs.position !== "sticky" && cs.position !== "fixed") continue;
+      const r = el.getBoundingClientRect();
+      const stuck = r.top <= (parseFloat(cs.top) || 0) + 1;
+      if (stuck && r.height > 0) top = Math.max(top, r.bottom);
+    }
+    return { top, bottom: innerHeight, left: 0, right: document.documentElement.clientWidth };
+  }
+
+  /** Je kanárek celý v okně (ne pod hlavičkou, ne za okrajem)? */
+  isVisible() {
+    if (!this.pos) return false;
+    const z = this.viewZone();
+    const x = this.pos.x - scrollX;
+    const y = this.pos.y - scrollY;
+    return y >= z.top - 4 && y + H <= z.bottom && x >= z.left - 4 && x + W <= z.right + 4;
+  }
+
   pickPerch(exclude) {
-    const vh = innerHeight;
+    const z = this.viewZone();
     const all = this.getPerches()
+      .filter((p) => p.el.isConnected && p.el !== exclude?.el && !p.el.closest(".top, .filters"))
       .map((p) => ({ ...p, rect: p.el.getBoundingClientRect() }))
-      .filter((p) => p.rect.width > 80 && p.el !== exclude?.el);
-    const visible = all.filter((p) => p.rect.top > 70 && p.rect.top < vh - 40);
-    const pool = visible.length ? visible : all;
+      .filter((p) => p.rect.width > W + 10 && p.rect.height > 0);
+    // Celý kanárek (nad hranou prvku) se musí vejít do viditelné části okna.
+    const visible = all.filter((p) => p.rect.top - FEET_Y >= z.top + 8 && p.rect.top <= z.bottom - 24);
+    let pool = visible;
+    if (!pool.length) {
+      // Nic v okně: nejbližší místo k oknu (zbytek dořeší další rolování).
+      const mid = (z.top + z.bottom) / 2;
+      pool = [...all].sort((a, b) => Math.abs(a.rect.top - mid) - Math.abs(b.rect.top - mid)).slice(0, 1);
+    }
     if (!pool.length) return null;
     // Vážený los: kde je zle, tam sedá častěji.
     const total = pool.reduce((s, p) => s + (p.weight ?? 1), 0);
     let r = Math.random() * total;
-    for (const p of pool) if ((r -= p.weight ?? 1) <= 0) return p;
-    return pool[0];
+    let pick = pool[0];
+    for (const p of pool) if ((r -= p.weight ?? 1) <= 0) { pick = p; break; }
+    // Místo na hraně: pevné, nebo náhodné v rozsahu (pokaždé trochu jinde).
+    const [a, b] = pick.fracRange ?? [pick.frac ?? 0.8, pick.frac ?? 0.8];
+    const margin = (W / 2 + 6) / pick.rect.width;
+    const frac = Math.min(1 - margin, Math.max(margin, a + Math.random() * (b - a)));
+    return { el: pick.el, frac, weight: pick.weight };
   }
 
   perchPoint(p) {
     const r = p.el.getBoundingClientRect();
-    const frac = p.frac ?? 0.8;
-    return { x: r.left + scrollX + r.width * frac - W / 2, y: r.top + scrollY - FEET_Y + 1 };
+    return { x: r.left + scrollX + r.width * p.frac - W / 2, y: r.top + scrollY - FEET_Y + 1 };
   }
 
+  /** Když kanárek není celý vidět (nebo jeho místo zmizelo), přiletí jinam. */
   ensureVisible() {
-    if (!this.enabled || this.flying || !this.perch) return;
-    const r = this.perch.el.getBoundingClientRect();
-    if (r.top < 70 || r.top > innerHeight - 40) this.goTo(this.pickPerch());
+    if (!this.enabled || this.flying || !this.pos) return;
+    if (this.perch?.el.isConnected && this.isVisible()) return;
+    const next = this.pickPerch();
+    if (next) this.goTo(next, false, true);
   }
 
   reposition() {
-    if (!this.perch || this.flying) return;
+    if (!this.enabled || this.flying || !this.perch) return;
+    if (!this.perch.el.isConnected) return this.ensureVisible(); // místo zmizelo (překreslení)
     this.place(this.perchPoint(this.perch));
   }
 
@@ -132,15 +185,26 @@ export class Canary {
     this.bird.style.transform = `scaleX(${facing})`;
   }
 
-  goTo(perch, instant = false) {
+  /**
+   * @param enter  kanárek je mimo okno: nepřelétat celou stránku, ale vletět
+   *               těsně zpoza okraje, na kterém zmizel (nahoře zpod hlavičky).
+   */
+  goTo(perch, instant = false, enter = false) {
     if (!perch) return;
     this.perch = perch;
     const target = this.perchPoint(perch);
-    if (instant || !this.pos || reducedMotion() || this.mood === "sleep") {
+    if (instant || !this.pos || reducedMotion()) {
       this.place(target, target.x < (this.pos?.x ?? target.x) ? -1 : 1);
       return;
     }
-    this.fly(this.pos, target);
+    let from = this.pos;
+    if (enter && !this.isVisible()) {
+      const z = this.viewZone();
+      const above = this.pos.y - scrollY < (z.top + z.bottom) / 2;
+      const x = Math.min(Math.max(this.pos.x, scrollX + 8), scrollX + z.right - W - 8);
+      from = { x, y: above ? scrollY + z.top - H - 6 : scrollY + z.bottom + 6 };
+    }
+    this.fly(from, target);
   }
 
   fly(from, to) {
@@ -150,14 +214,14 @@ export class Canary {
     this.bubble.classList.remove("visible");
     this.el.classList.add("flying");
     const facing = to.x >= from.x ? 1 : -1;
-    const ctrl = { x: (from.x + to.x) / 2, y: Math.min(from.y, to.y) - Math.min(220, 60 + dist * 0.35) };
-    const dur = Math.min(2200, 700 + dist * 1.1);
+    const ctrl = { x: (from.x + to.x) / 2, y: Math.min(from.y, to.y) - Math.min(160, 40 + dist * 0.3) };
+    const dur = Math.min(1800, 600 + dist * 1.1);
     const t0 = performance.now();
     const step = (now) => {
       const k = Math.min(1, (now - t0) / dur);
       const e = k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2; // ease in-out
       // Cíl se mohl posunout (scroll, překreslení): míříme na aktuální polohu.
-      const live = this.perch ? this.perchPoint(this.perch) : to;
+      const live = this.perch?.el.isConnected ? this.perchPoint(this.perch) : to;
       this.place(bezier(from, ctrl, live, e), facing);
       if (k < 1) requestAnimationFrame(step);
       else {
@@ -165,6 +229,8 @@ export class Canary {
         this.el.classList.remove("flying");
         this.el.classList.add("landing");
         setTimeout(() => this.el.classList.remove("landing"), 400);
+        // Během letu se mohlo dál rolovat: zkontrolovat, kde přistál.
+        setTimeout(() => this.ensureVisible(), 450);
       }
     };
     requestAnimationFrame(step);
@@ -228,8 +294,8 @@ export class Canary {
   say(text, ms = 4500) {
     if (!text || this.flying) return;
     this.bubble.textContent = text;
-    // Bublina je až 230 px široká a začíná 30 px od kanárka: u pravého okraje ji otočit doleva.
-    this.bubble.classList.toggle("flip", (this.pos?.x ?? 0) + 30 + 240 > document.documentElement.clientWidth - 12);
+    // Bublina je až 230 px široká a začíná 40 px od kanárka: u pravého okraje ji otočit doleva.
+    this.bubble.classList.toggle("flip", (this.pos?.x ?? 0) + 40 + 240 > document.documentElement.clientWidth - 12);
     this.bubble.classList.add("visible");
     clearTimeout(this.sayTimer);
     this.sayTimer = setTimeout(() => this.bubble.classList.remove("visible"), ms);
