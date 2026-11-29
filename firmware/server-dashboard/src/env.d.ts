@@ -2,6 +2,7 @@
 interface Secrets {
   INGEST_TOKEN: string;
   READ_TOKEN?: string;
+  ADMIN_TOKEN?: string;
 }
 interface Env extends Secrets {}
 declare namespace Cloudflare {

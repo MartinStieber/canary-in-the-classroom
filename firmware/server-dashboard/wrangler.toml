@@ -42,4 +42,5 @@ enabled = true
 # Tajemství (NIKDY sem, repo je veřejné):
 #   npx wrangler secret put INGEST_TOKEN   # stejný jako CLOUD_TOKEN v secrets.h panelu
 #   npx wrangler secret put READ_TOKEN     # jen když PUBLIC_READ = "0"
+#   npx wrangler secret put ADMIN_TOKEN    # změna jazyka panelu z dashboardu (bez něj jen INGEST_TOKEN)
 # Lokálně v .dev.vars (viz .dev.vars.example).

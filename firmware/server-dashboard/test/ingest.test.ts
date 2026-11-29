@@ -239,3 +239,73 @@ describe("čtení", () => {
     expect(await res.json()).toEqual({ ok: true, public_read: true });
   });
 });
+
+describe("jazyk panelu", () => {
+  function put(body: unknown, token = "test-admin"): Promise<Response> {
+    return exports.default.fetch(`${BASE}/v1/settings`, {
+      method: "PUT",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  }
+  const state = async () => ((await (await get("/v1/settings")).json()) as Json).panel_lang;
+  const ingestLang = async () => ((await (await post(payload())).json()) as Json).lang;
+
+  it("bez nastavení server jazyk neposílá", async () => {
+    expect(await ingestLang()).toBeUndefined();
+    expect(await state()).toBeNull();
+  });
+
+  it("změna: pending, po synchronizaci sent; jazyk se posílá pokaždé", async () => {
+    expect((await put({ panel_lang: "en" })).status).toBe(200);
+    expect(await state()).toMatchObject({ lang: "en", status: "pending", sent_at: null });
+
+    expect(await ingestLang()).toBe("en");
+    const sent = await state();
+    expect(sent).toMatchObject({ lang: "en", status: "sent" });
+    expect(sent.sent_at).toBeGreaterThanOrEqual(sent.requested_at);
+
+    // I další odpověď nese jazyk (panel se dorovná po ztracené odpovědi).
+    expect(await ingestLang()).toBe("en");
+  });
+
+  it("nová změna vrátí stav na pending", async () => {
+    await put({ panel_lang: "en" });
+    await post(payload());
+    await put({ panel_lang: "cs" });
+    expect(await state()).toMatchObject({ lang: "cs", status: "pending", sent_at: null });
+    expect(await ingestLang()).toBe("cs");
+  });
+
+  it("stejný jazyk znovu nesmaže stav sent", async () => {
+    await put({ panel_lang: "en" });
+    await post(payload());
+    await put({ panel_lang: "en" });
+    expect((await state()).status).toBe("sent");
+  });
+
+  it("pole lang v panelu (starý firmware) server ignoruje", async () => {
+    const p = payload();
+    p.panel.lang = "en";
+    const res = await post(p);
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as Json).lang).toBeUndefined();
+  });
+
+  it("summary nese stav jazyka panelu", async () => {
+    expect(((await (await get("/v1/summary")).json()) as Json).settings.panel_lang).toBeNull();
+    await put({ panel_lang: "en" });
+    const body = (await (await get("/v1/summary")).json()) as Json;
+    expect(body.settings.panel_lang).toMatchObject({ lang: "en", status: "pending" });
+  });
+
+  it.each([
+    ["bez tokenu", () => exports.default.fetch(`${BASE}/v1/settings`, { method: "PUT", body: "{}" }), 401],
+    ["čtecí token nestačí", () => put({ panel_lang: "en" }, "test-read"), 401],
+    ["INGEST_TOKEN smí", () => put({ panel_lang: "en" }, "test-ingest"), 200],
+    ["neznámý jazyk", () => put({ panel_lang: "de" }), 400],
+    ["není JSON", () => exports.default.fetch(`${BASE}/v1/settings`, { method: "PUT", headers: { Authorization: "Bearer test-admin" }, body: "{" }), 400],
+  ])("PUT /v1/settings: %s", async (_name, run, status) => {
+    expect((await run()).status).toBe(status);
+  });
+});

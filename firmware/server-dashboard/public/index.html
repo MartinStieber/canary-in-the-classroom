@@ -13,32 +13,36 @@
   <script type="module" src="/js/main.js"></script>
 </head>
 <body>
-  <a class="skip" href="#prehled">Přeskočit na obsah</a>
+  <a class="skip" href="#prehled" data-i18n="skip">Přeskočit na obsah</a>
 
   <header class="top">
     <div class="top-inner">
-      <a class="brand" href="#prehled" aria-label="Kanárek ve třídě, na začátek">
+      <a class="brand" href="#prehled" aria-label="Kanárek ve třídě, na začátek" data-i18n-attr="aria-label:brand.aria">
         <span class="brand-mark" id="brand-mark"></span>
-        <span class="brand-text">kanárek <em>ve třídě</em></span>
+        <span class="brand-text" data-i18n-html="brand.html">kanárek <em>ve třídě</em></span>
       </a>
-      <nav class="nav" aria-label="Sekce">
-        <a href="#prehled">Přehled</a>
-        <a href="#prubeh">Průběh</a>
-        <a href="#analyza">Analýza</a>
-        <a href="#system">Systém</a>
-        <a href="#export">Export</a>
+      <nav class="nav" aria-label="Sekce" data-i18n-attr="aria-label:nav.aria">
+        <a href="#prehled" data-i18n="nav.overview">Přehled</a>
+        <a href="#prubeh" data-i18n="nav.trend">Průběh</a>
+        <a href="#analyza" data-i18n="nav.analysis">Analýza</a>
+        <a href="#system" data-i18n="nav.system">Systém</a>
+        <a href="#export" data-i18n="nav.export">Export</a>
       </nav>
       <div class="top-tools">
         <span class="freshness" id="freshness" role="status" aria-live="polite">
-          <span class="dot"></span><span class="freshness-text">Načítám…</span>
+          <span class="dot"></span><span class="freshness-text" data-i18n="loading">Načítám…</span>
         </span>
-        <button class="icon-btn" id="bird-toggle" type="button" aria-pressed="true" title="Kanárek létá / sedí v klidu">
-          <span class="sr">Kanárek</span>
+        <button class="icon-btn" id="bird-toggle" type="button" aria-pressed="true" title="Kanárek létá / sedí v klidu" data-i18n-attr="title:bird.title">
+          <span class="sr" data-i18n="bird.sr">Kanárek</span>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 15c3 0 5-1 7-4 1.5-2.4 3.5-4 6.5-4 1.8 0 3 1 3.5 2.2L23 10l-2.3.7c-.2 4.6-4 8.3-9.2 8.3-3.4 0-6.2-1.6-7.5-4z"/><circle cx="17.5" cy="9.2" r="1"/></svg>
         </button>
-        <button class="icon-btn" id="theme-toggle" type="button" title="Světlý / tmavý režim">
-          <span class="sr">Přepnout motiv</span>
+        <button class="icon-btn" id="theme-toggle" type="button" title="Světlý / tmavý režim" data-i18n-attr="title:theme.title">
+          <span class="sr" data-i18n="theme.sr">Přepnout motiv</span>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z"/></svg>
+        </button>
+        <button class="icon-btn" id="settings-toggle" type="button" aria-haspopup="dialog" title="Nastavení" data-i18n-attr="title:settings.title">
+          <span class="sr" data-i18n="settings.title">Nastavení</span>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M10.3 2h3.4l.5 2.6c.6.2 1.2.5 1.7.9l2.5-.9 1.7 2.9-2 1.7a7 7 0 0 1 0 1.9l2 1.7-1.7 2.9-2.5-.9c-.5.4-1.1.7-1.7.9l-.5 2.6h-3.4l-.5-2.6c-.6-.2-1.2-.5-1.7-.9l-2.5.9-1.7-2.9 2-1.7a7 7 0 0 1 0-1.9l-2-1.7 1.7-2.9 2.5.9c.5-.4 1.1-.7 1.7-.9zM12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4z" transform="translate(0 1)"/></svg>
         </button>
       </div>
     </div>
@@ -48,43 +52,43 @@
     <!-- ======================================================== Přehled -->
     <section id="prehled" class="section" aria-labelledby="h-prehled">
       <div class="hero">
-        <h1 id="h-prehled" class="hero-title">Kvalita vzduchu v učebnách</h1>
-        <p class="hero-lead" id="hero-lead">Načítám data z panelu…</p>
+        <h1 id="h-prehled" class="hero-title" data-i18n="hero.title">Kvalita vzduchu v učebnách</h1>
+        <p class="hero-lead" id="hero-lead" data-i18n="hero.loading">Načítám data z panelu…</p>
       </div>
       <div class="rooms" id="rooms"></div>
       <p class="note" id="rooms-note"></p>
     </section>
 
     <!-- =================================================== Filtr rozsahu -->
-    <div class="filters" id="filters" role="group" aria-label="Rozsah dat pro graf a analýzu">
-      <div class="seg" id="range-seg" role="radiogroup" aria-label="Rozsah">
-        <button type="button" role="radio" data-range="1d">24 h</button>
-        <button type="button" role="radio" data-range="7d">7 dní</button>
-        <button type="button" role="radio" data-range="30d">30 dní</button>
-        <button type="button" role="radio" data-range="all">Vše</button>
+    <div class="filters" id="filters" role="group" aria-label="Rozsah dat pro graf a analýzu" data-i18n-attr="aria-label:filters.aria">
+      <div class="seg" id="range-seg" role="radiogroup" aria-label="Rozsah" data-i18n-attr="aria-label:range.aria">
+        <button type="button" role="radio" data-range="1d" data-i18n="range.1d">24 h</button>
+        <button type="button" role="radio" data-range="7d" data-i18n="range.7d">7 dní</button>
+        <button type="button" role="radio" data-range="30d" data-i18n="range.30d">30 dní</button>
+        <button type="button" role="radio" data-range="all" data-i18n="range.all">Vše</button>
       </div>
-      <label class="date-field">od <input type="date" id="date-from"></label>
-      <label class="date-field">do <input type="date" id="date-to"></label>
+      <label class="date-field"><span data-i18n="date.from">od</span> <input type="date" id="date-from"></label>
+      <label class="date-field"><span data-i18n="date.to">do</span> <input type="date" id="date-to"></label>
       <label class="check">
         <input type="checkbox" id="school-only">
-        <span>jen vyučování <small>(po–pá 7:30–15:30)</small></span>
+        <span><span data-i18n="school.label">jen vyučování</span> <small data-i18n="school.hint">(po–pá 7:30–15:30)</small></span>
       </label>
-      <div class="room-chips" id="room-chips" role="group" aria-label="Zobrazené učebny"></div>
+      <div class="room-chips" id="room-chips" role="group" aria-label="Zobrazené učebny" data-i18n-attr="aria-label:chips.aria"></div>
     </div>
 
     <!-- ======================================================== Průběh -->
     <section id="prubeh" class="section" aria-labelledby="h-prubeh">
       <div class="section-head">
-        <h2 id="h-prubeh">Průběh CO₂</h2>
+        <h2 id="h-prubeh" data-i18n="chart.title">Průběh CO₂</h2>
         <p class="section-sub" id="chart-sub"></p>
         <div class="section-actions">
-          <button type="button" class="link-btn" id="zoom-reset" hidden>Zrušit přiblížení</button>
+          <button type="button" class="link-btn" id="zoom-reset" hidden data-i18n="chart.zoomReset">Zrušit přiblížení</button>
           <button type="button" class="link-btn" id="table-toggle" aria-expanded="false" aria-controls="chart-table">Tabulka</button>
         </div>
       </div>
       <div class="card card-chart">
         <div id="main-chart"></div>
-        <p class="hint">Tažením myší přiblížíte úsek, dvojklikem se vrátíte. V grafu jde i šipkami ← →.</p>
+        <p class="hint" data-i18n="chart.hint">Tažením myší přiblížíte úsek, dvojklikem se vrátíte. V grafu jde i šipkami ← →.</p>
         <div class="table-wrap" id="chart-table" hidden></div>
       </div>
     </section>
@@ -92,28 +96,28 @@
     <!-- ======================================================= Analýza -->
     <section id="analyza" class="section" aria-labelledby="h-analyza">
       <div class="section-head">
-        <h2 id="h-analyza">Analýza</h2>
+        <h2 id="h-analyza" data-i18n="analysis.title">Analýza</h2>
         <p class="section-sub" id="analysis-sub"></p>
       </div>
 
       <div class="insights" id="insights"></div>
 
       <div class="card">
-        <h3 class="card-title">Souhrn po učebnách</h3>
+        <h3 class="card-title" data-i18n="stats.title">Souhrn po učebnách</h3>
         <div class="table-wrap"><table class="stats" id="stats-table"></table></div>
-        <p class="note">Čas je součet 10min slotů. Pokrytí = kolik slotů z rozsahu má platné měření.</p>
+        <p class="note" data-i18n="stats.note">Čas je součet 10min slotů. Pokrytí = kolik slotů z rozsahu má platné měření.</p>
       </div>
 
       <div class="grid-2">
         <div class="card">
-          <h3 class="card-title">Podíl času v pásmech</h3>
+          <h3 class="card-title" data-i18n="shares.title">Podíl času v pásmech</h3>
           <div id="shares"></div>
         </div>
         <div class="card">
-          <h3 class="card-title">Epizody a větrání</h3>
+          <h3 class="card-title" data-i18n="events.title">Epizody a větrání</h3>
           <div class="seg seg-small" id="events-seg" role="tablist">
-            <button type="button" role="tab" data-ev="episodes" aria-selected="true">Nad 1500 ppm</button>
-            <button type="button" role="tab" data-ev="vents" aria-selected="false">Vyvětrání</button>
+            <button type="button" role="tab" data-ev="episodes" aria-selected="true" data-i18n="events.episodes">Nad 1500 ppm</button>
+            <button type="button" role="tab" data-ev="vents" aria-selected="false" data-i18n="events.vents">Vyvětrání</button>
           </div>
           <div id="events"></div>
         </div>
@@ -121,10 +125,10 @@
 
       <div class="card">
         <div class="card-head">
-          <h3 class="card-title">Týdenní profil</h3>
-          <div class="seg seg-small" id="heat-seg" role="radiogroup" aria-label="Učebna pro týdenní profil"></div>
+          <h3 class="card-title" data-i18n="heat.title">Týdenní profil</h3>
+          <div class="seg seg-small" id="heat-seg" role="radiogroup" aria-label="Učebna pro týdenní profil" data-i18n-attr="aria-label:heat.aria"></div>
         </div>
-        <p class="note">Průměrné CO₂ podle dne v týdnu a hodiny. Ukáže, kdy se v učebně pravidelně dýchá nejhůř.</p>
+        <p class="note" data-i18n="heat.note">Průměrné CO₂ podle dne v týdnu a hodiny. Ukáže, kdy se v učebně pravidelně dýchá nejhůř.</p>
         <div id="heatmap"></div>
       </div>
     </section>
@@ -132,22 +136,22 @@
     <!-- ======================================================== Systém -->
     <section id="system" class="section" aria-labelledby="h-system">
       <div class="section-head">
-        <h2 id="h-system">Systém</h2>
-        <p class="section-sub">Panel, uzly a nahrávání. Bez ohledu na filtr nahoře ukazuje posledních 30 dní.</p>
+        <h2 id="h-system" data-i18n="system.title">Systém</h2>
+        <p class="section-sub" data-i18n="system.sub">Panel, uzly a nahrávání. Bez ohledu na filtr nahoře ukazuje posledních 30 dní.</p>
       </div>
       <div class="grid-2">
         <div class="card">
-          <h3 class="card-title">Panel</h3>
+          <h3 class="card-title" data-i18n="panel.title">Panel</h3>
           <dl class="facts" id="panel-facts"></dl>
           <div id="battery-chart"></div>
         </div>
         <div class="card">
-          <h3 class="card-title">Uzly</h3>
+          <h3 class="card-title" data-i18n="nodes.title">Uzly</h3>
           <div class="table-wrap"><table class="stats" id="nodes-table"></table></div>
         </div>
       </div>
       <div class="card">
-        <h3 class="card-title">Poslední nahrání</h3>
+        <h3 class="card-title" data-i18n="uploads.title">Poslední nahrání</h3>
         <div class="table-wrap table-scroll"><table class="stats" id="uploads-table"></table></div>
       </div>
     </section>
@@ -155,56 +159,87 @@
     <!-- ======================================================== Export -->
     <section id="export" class="section" aria-labelledby="h-export">
       <div class="section-head">
-        <h2 id="h-export">Export dat</h2>
-        <p class="section-sub">Surové 10min sloty pro vlastní analýzu (Excel, Python, R).</p>
+        <h2 id="h-export" data-i18n="export.title">Export dat</h2>
+        <p class="section-sub" data-i18n="export.sub">Surové 10min sloty pro vlastní analýzu (Excel, Python, R).</p>
       </div>
       <div class="grid-2">
         <form class="card export-form" id="export-form">
           <fieldset>
-            <legend>Učebny</legend>
+            <legend data-i18n="export.rooms">Učebny</legend>
             <div class="room-checks" id="export-rooms"></div>
           </fieldset>
           <fieldset>
-            <legend>Rozsah</legend>
-            <label class="radio"><input type="radio" name="ex-range" value="filter" checked> podle filtru nahoře <small id="ex-range-text"></small></label>
-            <label class="radio"><input type="radio" name="ex-range" value="all"> všechno</label>
+            <legend data-i18n="export.range">Rozsah</legend>
+            <label class="radio"><input type="radio" name="ex-range" value="filter" checked> <span data-i18n="export.byFilter">podle filtru nahoře</span> <small id="ex-range-text"></small></label>
+            <label class="radio"><input type="radio" name="ex-range" value="all"> <span data-i18n="export.all">všechno</span></label>
           </fieldset>
           <fieldset>
-            <legend>Formát</legend>
+            <legend data-i18n="export.format">Formát</legend>
             <label class="radio"><input type="radio" name="ex-format" value="csv" checked> CSV</label>
             <label class="radio"><input type="radio" name="ex-format" value="json"> JSON</label>
-            <label class="check"><input type="checkbox" id="ex-iso" checked> <span>přidat sloupec s časem (ISO 8601, UTC)</span></label>
+            <label class="check"><input type="checkbox" id="ex-iso" checked> <span data-i18n="export.iso">přidat sloupec s časem (ISO 8601, UTC)</span></label>
           </fieldset>
-          <button class="btn" type="submit">Stáhnout</button>
+          <button class="btn" type="submit" data-i18n="export.download">Stáhnout</button>
           <p class="note" id="export-status" role="status"></p>
         </form>
         <div class="card">
-          <h3 class="card-title">Ze skriptu</h3>
+          <h3 class="card-title" data-i18n="script.title">Ze skriptu</h3>
           <div class="seg seg-small" id="snippet-seg" role="tablist">
             <button type="button" role="tab" data-sn="python" aria-selected="true">Python</button>
             <button type="button" role="tab" data-sn="curl" aria-selected="false">curl</button>
             <button type="button" role="tab" data-sn="excel" aria-selected="false">Excel</button>
           </div>
           <pre class="code" id="snippet"><code></code></pre>
-          <button class="link-btn" type="button" id="snippet-copy">Kopírovat</button>
-          <p class="note">Sloupce: <code>ts</code> (unix, konec slotu), <code>node_id</code>, <code>boot_id</code> (mění se po restartu uzlu), <code>seq</code>, <code>co2</code> (prázdné = slot bez měření). Čas slotu má přesnost ±10 min.</p>
+          <button class="link-btn" type="button" id="snippet-copy" data-i18n="script.copy">Kopírovat</button>
+          <p class="note" data-i18n-html="script.columns.html">Sloupce: <code>ts</code> (unix, konec slotu), <code>node_id</code>, <code>boot_id</code> (mění se po restartu uzlu), <code>seq</code>, <code>co2</code> (prázdné = slot bez měření). Čas slotu má přesnost ±10 min.</p>
         </div>
       </div>
     </section>
   </main>
 
   <footer class="foot">
-    <p>canary-in-the-classroom · projekt LET · data posílá e-ink panel zhruba každých 6 h, uzly drží posledních 24 h</p>
+    <p data-i18n="footer">canary-in-the-classroom · projekt LET · data posílá e-ink panel zhruba každých 6 h, uzly drží posledních 24 h</p>
   </footer>
 
   <dialog class="login" id="login">
     <form method="dialog" id="login-form">
       <div class="login-bird" id="login-bird"></div>
-      <h2>Dashboard je zamčený</h2>
-      <p>Zadejte čtecí token (<code>READ_TOKEN</code>). Uloží se jen v tomto prohlížeči.</p>
-      <input type="password" id="login-token" autocomplete="off" required aria-label="Čtecí token">
+      <h2 data-i18n="login.title">Dashboard je zamčený</h2>
+      <p data-i18n-html="login.text.html">Zadejte čtecí token (<code>READ_TOKEN</code>). Uloží se jen v tomto prohlížeči.</p>
+      <input type="password" id="login-token" autocomplete="off" required aria-label="Čtecí token" data-i18n-attr="aria-label:login.aria">
       <p class="login-error" id="login-error" role="alert"></p>
-      <button class="btn" type="submit">Otevřít</button>
+      <button class="btn" type="submit" data-i18n="login.open">Otevřít</button>
+    </form>
+  </dialog>
+
+  <dialog class="settings" id="settings" aria-labelledby="settings-h">
+    <form method="dialog" id="settings-form">
+      <div class="settings-head">
+        <h2 id="settings-h" data-i18n="set.heading">Nastavení</h2>
+        <button class="icon-btn" type="button" id="settings-close" title="Zavřít" data-i18n-attr="title:set.close;aria-label:set.close">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.4 5 12 10.6 17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6 10.6 12 5 6.4z"/></svg>
+        </button>
+      </div>
+
+      <section class="settings-group" aria-labelledby="set-dash-h">
+        <h3 id="set-dash-h" data-i18n="set.dashLang">Jazyk dashboardu</h3>
+        <div class="seg" id="dash-lang-seg" role="radiogroup" aria-labelledby="set-dash-h"></div>
+        <p class="note" data-i18n="set.dashLangNote">Platí jen v tomto prohlížeči a mění se hned.</p>
+      </section>
+
+      <section class="settings-group" aria-labelledby="set-panel-h">
+        <h3 id="set-panel-h" data-i18n="set.panelLang">Jazyk panelu</h3>
+        <div class="seg" id="panel-lang-seg" role="radiogroup" aria-labelledby="set-panel-h"></div>
+        <p class="note" id="panel-lang-note"></p>
+        <p class="settings-status" id="panel-lang-status" role="status"></p>
+        <label class="settings-token">
+          <span data-i18n="set.token">Token pro změnu nastavení</span>
+          <input type="password" id="admin-token" autocomplete="off">
+        </label>
+        <p class="note" data-i18n-html="set.tokenHint.html"><code>ADMIN_TOKEN</code> (nebo <code>INGEST_TOKEN</code>). Uloží se jen v tomto prohlížeči.</p>
+        <button class="btn" type="submit" id="panel-lang-save" data-i18n="set.save">Uložit jazyk panelu</button>
+        <p class="note settings-msg" id="panel-lang-msg" role="status"></p>
+      </section>
     </form>
   </dialog>
 </body>

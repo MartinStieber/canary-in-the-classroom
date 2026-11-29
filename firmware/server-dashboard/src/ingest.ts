@@ -2,6 +2,7 @@
 
 import * as P from "./proto";
 import { canWrite, config, fail, json, nowUnix, readLimited } from "./http";
+import { loadPanelSettings } from "./settings";
 import { validateIngest, type IngestIn } from "./validate";
 
 /**
@@ -62,12 +63,22 @@ export async function handleIngest(request: Request, env: Env): Promise<Response
   const now = nowUnix();
   const result = await store(env.DB, data, now);
 
+  // Nastavený jazyk panelu posílat v každé odpovědi: když se odpověď ztratí
+  // nebo panel přijde o NVS, dorovná se při další synchronizaci. sent_at až
+  // po uložení dávky (při chybě zápisu panel dostane 500 a jazyk nepřečte).
+  const settings = await loadPanelSettings(env.DB, data.team);
+  const lang = settings?.lang ?? null;
+  if (lang) {
+    await env.DB.prepare("UPDATE panel_settings SET sent_at = ?2 WHERE team = ?1").bind(data.team, now).run();
+  }
+
   return json({
     [P.K_OK]: true,
     [P.K_SERVER_UNIX]: now,
     [P.K_ACK]: result.ack,
     [P.K_INSERTED]: result.inserted,
     [P.K_DUPLICATES]: result.duplicates,
+    ...(lang ? { [P.K_LANG]: lang } : {}),
   });
 }
 

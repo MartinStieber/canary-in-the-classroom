@@ -4,6 +4,7 @@
 
 import * as P from "./proto";
 import { config, fail, intParam, json, nowUnix, type Config } from "./http";
+import { panelLangState } from "./settings";
 
 const DAY = 86400;
 const MAX_RANGE_S = 400 * DAY;
@@ -52,6 +53,8 @@ export async function handleSummary(env: Env): Promise<Response> {
     ...perNode,
   ]);
 
+  const panelLang = await panelLangState(db, team);
+
   const first = <T>(r: D1Result | undefined) => (r?.results[0] as T | undefined) ?? null;
   const uploads = first<{ n: number; first: number | null }>(uploadsRes);
 
@@ -75,6 +78,7 @@ export async function handleSummary(env: Env): Promise<Response> {
     slot_s: P.SLOT_S,
     panel: first<Record<string, unknown>>(panelRes),
     uploads: { count: uploads?.n ?? 0, first: uploads?.first ?? null },
+    settings: { panel_lang: panelLang },
     rooms,
   });
 }

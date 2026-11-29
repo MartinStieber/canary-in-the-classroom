@@ -1,4 +1,7 @@
 // Formátování, čas v Europe/Prague, kategorie CO2, malý pomocník pro DOM.
+// Texty a formát čísel podle jazyka dashboardu (i18n.js), čas je vždy pražský.
+
+import { getLang, t } from "./i18n.js";
 
 export const TZ = "Europe/Prague";
 export const CO2_WARN = 1000; // stejně jako kCo2WarnPpm v dashboard_data.hpp
@@ -12,13 +15,22 @@ export const SCHOOL = { days: [1, 2, 3, 4, 5], fromMin: 7 * 60 + 30, toMin: 15 *
 
 // ------------------------------------------------------------------- čísla
 
-const nf = new Intl.NumberFormat("cs-CZ");
-const nf1 = new Intl.NumberFormat("cs-CZ", { maximumFractionDigits: 1, minimumFractionDigits: 1 });
-export const fmtInt = (n) => (n == null || Number.isNaN(n) ? "–" : nf.format(Math.round(n)));
-export const fmt1 = (n) => (n == null || Number.isNaN(n) ? "–" : nf1.format(n));
-export const fmtPct = (x) => (x == null || Number.isNaN(x) ? "–" : `${nf.format(Math.round(x * 100))} %`);
+// Formátovače podle jazyka (Intl.NumberFormat je drahé vytvářet pokaždé).
+const numFmts = new Map();
+function nf(digits) {
+  const key = `${getLang()}:${digits}`;
+  let f = numFmts.get(key);
+  if (!f) {
+    f = new Intl.NumberFormat(t("locale"), digits ? { maximumFractionDigits: digits, minimumFractionDigits: digits } : {});
+    numFmts.set(key, f);
+  }
+  return f;
+}
+export const fmtInt = (n) => (n == null || Number.isNaN(n) ? "–" : nf(0).format(Math.round(n)));
+export const fmt1 = (n) => (n == null || Number.isNaN(n) ? "–" : nf(1).format(n));
+export const fmtPct = (x) => (x == null || Number.isNaN(x) ? "–" : t("pct", { n: nf(0).format(Math.round(x * 100)) }));
 
-/** Délka v minutách jako "3 h 20 min", "45 min", "2 dny 4 h". */
+/** Délka v minutách jako "3 h 20 min", "45 min", "2 dny 4 h" / "2 days 4 h". */
 export function fmtDuration(min) {
   if (min == null) return "–";
   min = Math.round(min);
@@ -26,7 +38,7 @@ export function fmtDuration(min) {
   const d = Math.floor(min / 1440);
   const h = Math.floor((min % 1440) / 60);
   const m = min % 60;
-  if (d > 0) return `${d} ${d === 1 ? "den" : d < 5 ? "dny" : "dní"}${h ? ` ${h} h` : ""}`;
+  if (d > 0) return `${t("days", { n: d })}${h ? ` ${h} h` : ""}`;
   return m ? `${h} h ${m} min` : `${h} h`;
 }
 
@@ -58,37 +70,39 @@ export function isSchoolTime(t) {
   return SCHOOL.days.includes(l.wd) && l.minOfDay >= SCHOOL.fromMin && l.minOfDay < SCHOOL.toMin;
 }
 
-const WD_SHORT = ["", "po", "út", "st", "čt", "pá", "so", "ne"];
-export const WD_LONG = ["", "pondělí", "úterý", "středa", "čtvrtek", "pátek", "sobota", "neděle"];
-export const WD_ABBR = WD_SHORT;
+/** Den v týdnu (1 = pondělí): zkratka, celé jméno, "v pondělí" / "on Monday". */
+export const wdShort = (wd) => t("wd.short")[wd];
+export const wdLong = (wd) => t("wd.long")[wd];
+export const wdOn = (wd) => t("wd.on")[wd];
+export const monthShort = (mo) => t("months")[mo];
 
 const pad = (n) => String(n).padStart(2, "0");
-export const fmtTime = (t) => { const l = local(t); return `${l.h}:${pad(l.min)}`; };
-export const fmtDate = (t) => { const l = local(t); return `${l.d}. ${l.mo}.`; };
-export const fmtDay = (t) => { const l = local(t); return `${WD_SHORT[l.wd]} ${l.d}. ${l.mo}.`; };
-export function fmtDateTime(t, now = Date.now() / 1000) {
-  const l = local(t);
+export const fmtTime = (ts) => { const l = local(ts); return `${l.h}:${pad(l.min)}`; };
+export const fmtDate = (ts) => { const l = local(ts); return t("date", { d: l.d, mo: l.mo }); };
+export const fmtDay = (ts) => { const l = local(ts); return t("day", { wd: wdShort(l.wd), d: l.d, mo: l.mo }); };
+export function fmtDateTime(ts, now = Date.now() / 1000) {
+  const l = local(ts);
   const n = local(now);
   const sameDay = l.y === n.y && l.mo === n.mo && l.d === n.d;
   const yesterday = local(now - DAY);
   const isYesterday = l.y === yesterday.y && l.mo === yesterday.mo && l.d === yesterday.d;
-  const day = sameDay ? "dnes" : isYesterday ? "včera" : fmtDay(t);
-  return `${day} ${fmtTime(t)}`;
+  const day = sameDay ? t("today") : isYesterday ? t("yesterday") : fmtDay(ts);
+  return `${day} ${fmtTime(ts)}`;
 }
 
-/** "právě teď", "před 12 min", "před 3 h 5 min", "před 2 dny". */
-export function fmtAgo(t, now = Date.now() / 1000) {
-  const s = Math.max(0, now - t);
-  if (s < 90) return "právě teď";
+/** "právě teď", "před 12 min", "před 3 h 5 min", "před 2 dny" (a anglicky). */
+export function fmtAgo(ts, now = Date.now() / 1000) {
+  const s = Math.max(0, now - ts);
+  if (s < 90) return t("ago.now");
   const min = Math.round(s / 60);
-  if (min < 60) return `před ${min} min`;
+  if (min < 60) return t("ago", { d: `${min} min` });
   if (min < 48 * 60) {
     const h = Math.floor(min / 60);
     const m = min % 60;
-    return m && h < 6 ? `před ${h} h ${m} min` : `před ${Math.round(min / 60)} h`;
+    return t("ago", { d: m && h < 6 ? `${h} h ${m} min` : `${Math.round(min / 60)} h` });
   }
   const d = Math.round(min / 1440);
-  return d === 1 ? "včera" : `před ${d} dny`;
+  return d === 1 ? t("yesterday") : t("ago.days", { n: d });
 }
 
 /** Den (YYYY-MM-DD) z <input type=date> na unix začátku dne v Praze. */
@@ -117,30 +131,27 @@ export function category(co2) {
   if (co2 >= CO2_WARN) return "warn";
   return "ok";
 }
-export const CATEGORY_LABEL = { ok: "V pořádku", warn: "Vyvětrat", limit: "Nad limitem", none: "Bez dat" };
+export const categoryLabel = (cat) => t(`cat.${cat}`);
 export const CATEGORY_RANK = { none: 0, ok: 1, warn: 2, limit: 3 };
 
 /** RSSI [dBm] na 0–4 čárky a slovo. */
 export function signal(rssi) {
-  if (rssi == null || rssi === 0) return { bars: 0, label: "neznámý" };
-  if (rssi >= -60) return { bars: 4, label: "výborný" };
-  if (rssi >= -70) return { bars: 3, label: "dobrý" };
-  if (rssi >= -80) return { bars: 2, label: "slabý" };
-  return { bars: 1, label: "velmi slabý" };
+  const bars = rssi == null || rssi === 0 ? 0 : rssi >= -60 ? 4 : rssi >= -70 ? 3 : rssi >= -80 ? 2 : 1;
+  return { bars, label: t(bars ? `signal.${bars}` : "signal.unknown") };
 }
 
-/** Bity err_flags (let_proto.hpp) na lidské popisky. */
+/** Bity err_flags (let_proto.hpp): bit, vážná chyba? Popisek je v i18n.js jako err.<index>. */
 export const ERR_BITS = [
-  [1 << 0, "čidlo neodpovídá (I²C)", true],
-  [1 << 1, "špatné CRC dat z čidla", true],
-  [1 << 2, "zatím žádné platné měření", true],
-  [1 << 3, "CO₂ mimo rozsah 300–5000 ppm", true],
-  [1 << 4, "poslední měření starší než 60 s", true],
-  [1 << 5, "historie zatím kratší než 24 h", false],
+  [1 << 0, true],
+  [1 << 1, true],
+  [1 << 2, true],
+  [1 << 3, true],
+  [1 << 4, true],
+  [1 << 5, false],
 ];
 export function decodeErr(err) {
   if (!err) return [];
-  return ERR_BITS.filter(([bit]) => err & bit).map(([, label, serious]) => ({ label, serious }));
+  return ERR_BITS.flatMap(([bit, serious], i) => (err & bit ? [{ label: t(`err.${i}`), serious }] : []));
 }
 
 // --------------------------------------------------------------------- DOM

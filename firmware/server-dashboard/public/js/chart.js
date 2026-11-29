@@ -1,9 +1,7 @@
 // Časový čárový graf v SVG: pásma prahů, záměrný kříž s tooltipem pro všechny
 // řady, přiblížení tažením (dvojklik = zpět), ovládání šipkami.
 
-import { HOUR, DAY, clamp, fmtDay, fmtTime, fmtDateTime, h, local } from "./util.js";
-
-const MONTHS = ["", "led", "úno", "bře", "dub", "kvě", "čvn", "čvc", "srp", "zář", "říj", "lis", "pro"];
+import { HOUR, DAY, clamp, fmtDay, fmtTime, fmtDateTime, h, local, monthShort } from "./util.js";
 
 function niceStep(span, count) {
   const raw = span / Math.max(1, count);
@@ -31,7 +29,7 @@ function timeTicks(from, to, width) {
     else keep = l.h === 0 && l.d === 1;
     if (!keep) continue;
     const major = l.h === 0;
-    const label = unit === "m" ? `${MONTHS[l.mo]} ${l.y}` : unit === "h" && !major ? fmtTime(t) : fmtDay(t);
+    const label = unit === "m" ? `${monthShort(l.mo)} ${l.y}` : unit === "h" && !major ? fmtTime(t) : fmtDay(t);
     ticks.push({ t, label, major });
   }
   return ticks;

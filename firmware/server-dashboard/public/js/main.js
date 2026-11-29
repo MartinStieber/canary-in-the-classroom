@@ -4,11 +4,13 @@ import { AuthError, captureTokenFromUrl, download, getJson, getToken, setToken }
 import { AirField } from "./air.js";
 import { Canary, canaryIcon } from "./canary.js";
 import { LineChart, sparkline } from "./chart.js";
+import { applyStatic, t } from "./i18n.js";
+import { initSettings, panelLangFact, renderSettings } from "./settings.js";
 import { insights, points, roomStats, weekProfile, VENT_DROP_PPM } from "./stats.js";
 import {
-  $, CATEGORY_LABEL, CATEGORY_RANK, CO2_LIMIT, CO2_WARN, DAY, HOUR, SLOT_S, WD_ABBR, WD_LONG,
-  category, dateInputToUnix, decodeErr, fmt1, fmtAgo, fmtDate, fmtDateTime, fmtDay, fmtDuration,
-  fmtInt, fmtPct, fmtTime, h, local, reducedMotion, signal, unixToDateInput,
+  $, CO2_LIMIT, CO2_WARN, DAY, HOUR, SLOT_S,
+  category, categoryLabel, dateInputToUnix, decodeErr, fmt1, fmtAgo, fmtDate, fmtDateTime, fmtDay, fmtDuration,
+  fmtInt, fmtPct, fmtTime, h, local, reducedMotion, signal, unixToDateInput, wdLong, wdShort,
 } from "./util.js";
 
 const ROOM_IDS = [1, 2, 3];
@@ -63,7 +65,7 @@ function writeUrl() {
 
 const now = () => S.summary?.server_unix ?? Math.floor(Date.now() / 1000);
 const lastUpload = () => S.summary?.panel?.received ?? null;
-const roomName = (id) => S.summary?.rooms.find((r) => r.node_id === id)?.name ?? `Učebna ${id}`;
+const roomName = (id) => S.summary?.rooms.find((r) => r.node_id === id)?.name ?? t("room.fallback", { id });
 
 function firstSampleTs() {
   const ts = S.summary?.rooms.map((r) => r.first_sample_ts).filter(Boolean) ?? [];
@@ -72,12 +74,12 @@ function firstSampleTs() {
 
 /** Rozsah pro graf a analýzu. */
 function currentRange() {
-  const t = now();
+  const tNow = now();
   if (S.range === "custom" && S.custom) return S.custom;
-  if (S.range === "1d") return { from: t - DAY, to: t };
-  if (S.range === "30d") return { from: t - 30 * DAY, to: t };
-  if (S.range === "all") return { from: (firstSampleTs() ?? t - 30 * DAY) - SLOT_S, to: t };
-  return { from: t - 7 * DAY, to: t };
+  if (S.range === "1d") return { from: tNow - DAY, to: tNow };
+  if (S.range === "30d") return { from: tNow - 30 * DAY, to: tNow };
+  if (S.range === "all") return { from: (firstSampleTs() ?? tNow - 30 * DAY) - SLOT_S, to: tNow };
+  return { from: tNow - 7 * DAY, to: tNow };
 }
 
 /** Stav učebny podle posledních dat (stejné kategorie jako e-ink panel). */
@@ -107,11 +109,11 @@ async function loadSummary() {
 
 async function loadSeries() {
   const { from, to } = currentRange();
-  const t = now();
+  const tNow = now();
   const [series, spark] = await Promise.all([
     getJson("/v1/series", { from, to }),
     // Graf v kartě: 24 h před posledním nahráním.
-    getJson("/v1/series", { from: (lastUpload() ?? t) - DAY - SLOT_S, to: t }),
+    getJson("/v1/series", { from: (lastUpload() ?? tNow) - DAY - SLOT_S, to: tNow }),
   ]);
   S.series = series;
   S.spark = spark;
@@ -162,6 +164,7 @@ async function poll() {
     } else {
       renderFreshness();
       renderRoomsFooter();
+      renderSettings(S.summary);
     }
   } catch (e) {
     handleError(e);
@@ -172,7 +175,7 @@ function handleError(e) {
   if (e instanceof AuthError) return showLogin(!!getToken());
   console.error(e);
   $("#freshness").dataset.state = "error";
-  $(".freshness-text").textContent = "Server neodpovídá, zkusím to znovu";
+  $(".freshness-text").textContent = t("fresh.error");
 }
 
 // ---------------------------------------------------------------- login
@@ -180,7 +183,7 @@ function handleError(e) {
 function showLogin(hadToken) {
   const dlg = $("#login");
   $("#login-bird").replaceChildren(canaryIcon("sleep", 72));
-  $("#login-error").textContent = hadToken ? "Uložený token neplatí." : "";
+  $("#login-error").textContent = hadToken ? t("login.stale") : "";
   if (!dlg.open) dlg.showModal();
 }
 
@@ -192,7 +195,7 @@ $("#login-form").addEventListener("submit", async (e) => {
     $("#login").close();
     loadAll();
   } catch (err) {
-    $("#login-error").textContent = err instanceof AuthError ? "Token nesedí." : "Server neodpovídá.";
+    $("#login-error").textContent = t(err instanceof AuthError ? "login.bad" : "login.down");
   }
 });
 
@@ -205,21 +208,21 @@ function renderFreshness() {
   const interval = S.summary?.upload_interval_s ?? 6 * HOUR;
   if (!up) {
     el.dataset.state = "none";
-    text.textContent = "Panel se zatím neozval";
+    text.textContent = t("fresh.none");
     return;
   }
   const age = now() - up;
   if (age <= interval * 1.25) {
     el.dataset.state = "ok";
-    text.textContent = `Data z panelu ${fmtAgo(up, now())}`;
+    text.textContent = t("fresh.ok", { ago: fmtAgo(up, now()) });
   } else if (age <= DAY) {
     el.dataset.state = "late";
-    text.textContent = `Panel se neozval ${fmtDuration(age / 60)} (čeká se po ${interval / HOUR} h)`;
+    text.textContent = t("fresh.late", { dur: fmtDuration(age / 60), h: interval / HOUR });
   } else {
     el.dataset.state = "lost";
-    text.textContent = `Panel mlčí ${fmtDuration(age / 60)}: uzly drží jen 24 h, data se ztrácejí`;
+    text.textContent = t("fresh.lost", { dur: fmtDuration(age / 60) });
   }
-  el.title = `Poslední nahrání: ${fmtDateTime(up, now())}`;
+  el.title = t("fresh.title", { when: fmtDateTime(up, now()) });
 }
 
 // --------------------------------------------------------------- přehled
@@ -233,10 +236,10 @@ function renderHero() {
 
   if (!S.summary.uploads.count) {
     lead.replaceChildren(
-      "Zatím tu nejsou žádná data. Jakmile panel poprvé nahraje měření, objeví se tady. ",
-      h("span.muted", "Pro vývoj: "), h("code", "npm run db:demo"), " nebo ", h("code", "npm run simulate"), ".",
+      t("hero.empty"),
+      h("span.muted", t("hero.dev")), h("code", "npm run db:demo"), t("hero.or"), h("code", "npm run simulate"), ".",
     );
-    canary?.setMood("sleep", "Zzz… zatím nemám co hlídat.");
+    canary?.setMood("sleep", t("bird.empty"));
     return;
   }
 
@@ -244,14 +247,14 @@ function renderHero() {
   const bad = measured.filter((r) => r.st.cat === "warn" || r.st.cat === "limit").sort((a, b) => b.st.co2 - a.st.co2);
   const okCount = measured.length - bad.length;
   const when = measured.length ? Math.max(...measured.map((r) => r.st.at)) : up;
-  const parts = [`Poslední měření je z ${fmtDateTime(when, now())}. `];
+  const parts = [t("hero.last", { when: fmtDateTime(when, now()) })];
 
-  if (!measured.length) parts.push("Žádná učebna teď neposílá platná data.");
-  else if (!bad.length) parts.push(measured.length === rooms.length ? "Ve všech učebnách se dobře dýchá." : `Ve ${okCount} z ${rooms.length} učeben se dobře dýchá, zbytek je bez dat.`);
+  if (!measured.length) parts.push(t("hero.noneValid"));
+  else if (!bad.length) parts.push(measured.length === rooms.length ? t("hero.allGood") : t("hero.someGood", { ok: okCount, total: rooms.length }));
   else {
-    if (okCount) parts.push(`${okCount === 1 ? "V jedné učebně" : `Ve ${okCount} učebnách`} je vzduch v pořádku. `);
+    if (okCount) parts.push(t("hero.okRooms", { n: okCount }));
     for (const r of bad) {
-      parts.push(h("strong", r.name), " ", h(`span.pill.pill-${r.st.cat}`, CATEGORY_LABEL[r.st.cat]), ` (${fmtInt(r.st.co2)} ppm). `);
+      parts.push(h("strong", r.name), " ", h(`span.pill.pill-${r.st.cat}`, categoryLabel(r.st.cat)), ` (${fmtInt(r.st.co2)} ppm). `);
     }
   }
   lead.replaceChildren(...parts);
@@ -259,10 +262,10 @@ function renderHero() {
   // Nálada kanárka.
   const stale = now() - up > DAY;
   const worst = bad[0];
-  if (stale || !measured.length) canary?.setMood("sleep", "Zzz… nemám čerstvá data z panelu.");
-  else if (worst?.st.cat === "limit") canary?.setMood("limit", `Uf! ${worst.name}: ${fmtInt(worst.st.co2)} ppm. Otevřete okno!`);
-  else if (worst) canary?.setMood("warn", `${worst.name} by potřebovala vyvětrat (${fmtInt(worst.st.co2)} ppm).`);
-  else canary?.setMood("happy", "Všude se dobře dýchá. Pípám spokojeně.");
+  if (stale || !measured.length) canary?.setMood("sleep", t("bird.stale"));
+  else if (worst?.st.cat === "limit") canary?.setMood("limit", t("bird.limit", { room: worst.name, co2: fmtInt(worst.st.co2) }));
+  else if (worst) canary?.setMood("warn", t("bird.warn", { room: worst.name, co2: fmtInt(worst.st.co2) }));
+  else canary?.setMood("happy", t("bird.happy"));
 }
 
 function countUp(el, value) {
@@ -282,7 +285,7 @@ function countUp(el, value) {
 
 function signalIcon(rssi) {
   const s = signal(rssi);
-  return h("span.signal", { title: rssi ? `${rssi} dBm` : "neznámý" },
+  return h("span.signal", { title: rssi ? `${rssi} dBm` : t("signal.unknown") },
     h("svg", { viewBox: "0 0 16 12", "aria-hidden": "true" },
       ...[0, 1, 2, 3].map((i) => h("rect", { x: i * 4, y: 9 - i * 3, width: 3, height: 3 + i * 3, rx: 0.6, class: i < s.bars ? "on" : "off" })),
     ),
@@ -292,7 +295,7 @@ function signalIcon(rssi) {
 
 function renderRooms() {
   const wrap = $("#rooms");
-  const t = now();
+  const tNow = now();
   for (const room of S.summary.rooms) {
     const id = room.node_id;
     const st = roomState(room);
@@ -307,7 +310,7 @@ function renderRooms() {
         ),
         h("div.room-big",
           h("span.room-num"),
-          h("span.room-unit", "ppm CO₂"),
+          h("span.room-unit"),
           h("span.room-trend"),
         ),
         h("div.room-spark"),
@@ -315,7 +318,7 @@ function renderRooms() {
         h("div.room-errs"),
         h("footer.room-foot",
           h("span.room-when"),
-          h("button.room-focus", { type: "button", onclick: () => focusRoom(id) }, "V grafu →"),
+          h("button.room-focus", { type: "button", onclick: () => focusRoom(id) }),
         ),
       );
       wrap.append(card);
@@ -324,8 +327,10 @@ function renderRooms() {
 
     card.dataset.cat = st.cat;
     card.querySelector(".room-name").textContent = room.name;
+    card.querySelector(".room-unit").textContent = t("room.unit");
+    card.querySelector(".room-focus").textContent = t("room.focus");
     const pill = card.querySelector(".room-pill");
-    pill.textContent = st.offline ? "Odpojeno" : st.errs.length ? "Chyba čidla" : CATEGORY_LABEL[st.cat];
+    pill.textContent = st.offline ? t("room.offline") : st.errs.length ? t("room.sensorErr") : categoryLabel(st.cat);
     countUp(card.querySelector(".room-num"), st.co2);
 
     const s = room.status;
@@ -334,13 +339,13 @@ function renderRooms() {
     if (st.co2 != null && s?.d15 != null) {
       const d = s.d15;
       const arrow = d > 30 ? "↑" : d < -30 ? "↓" : "→";
-      trend.append(h("span.arrow", arrow), `${d > 0 ? "+" : ""}${fmtInt(d)} za 15 min`);
-      trend.title = "Změna CO₂ za 15 minut v době nahrání";
+      trend.append(h("span.arrow", arrow), t("room.trend", { d: `${d > 0 ? "+" : ""}${fmtInt(d)}` }));
+      trend.title = t("room.trendTitle");
     }
 
     // Graf posledních 24 h.
     const sp = card.querySelector(".room-spark");
-    const end = lastUpload() ?? t;
+    const end = lastUpload() ?? tNow;
     sp.replaceChildren(
       sparkline(S.spark?.nodes[id], { from: end - DAY, to: end, color: roomColor(id) }),
       h("div.spark-axis", h("span", "−24 h"), h("span", `${fmtTime(end)}`)),
@@ -349,9 +354,9 @@ function renderRooms() {
     const meta = card.querySelector(".room-meta");
     const online = s?.online;
     meta.replaceChildren(
-      h("div", h("dt", "Teplota"), h("dd", online && s.t_x100 != null ? `${fmt1(s.t_x100 / 100)} °C` : "–")),
-      h("div", h("dt", "Vlhkost"), h("dd", online && s.rh_x100 != null ? `${fmtInt(s.rh_x100 / 100)} %` : "–")),
-      h("div", h("dt", "Signál"), h("dd", online ? signalIcon(s.rssi) : "–")),
+      h("div", h("dt", t("room.temp")), h("dd", online && s.t_x100 != null ? `${fmt1(s.t_x100 / 100)} °C` : "–")),
+      h("div", h("dt", t("room.rh")), h("dd", online && s.rh_x100 != null ? fmtPct(s.rh_x100 / 10000) : "–")),
+      h("div", h("dt", t("room.signal")), h("dd", online ? signalIcon(s.rssi) : "–")),
     );
 
     const errs = card.querySelector(".room-errs");
@@ -368,14 +373,12 @@ function renderRoomsFooter() {
     if (!card) continue;
     const st = roomState(room);
     const when = card.querySelector(".room-when");
-    if (st.at) when.textContent = `stav k ${fmtDateTime(st.at, now())} · ${fmtAgo(st.at, now())}`;
-    else if (room.last_online) when.textContent = `naposledy viděn ${fmtDateTime(room.last_online, now())}`;
-    else when.textContent = st.neverSeen ? "uzel se zatím neozval" : "bez platného měření";
+    if (st.at) when.textContent = t("room.asOf", { when: fmtDateTime(st.at, now()), ago: fmtAgo(st.at, now()) });
+    else if (room.last_online) when.textContent = t("room.lastSeen", { when: fmtDateTime(room.last_online, now()) });
+    else when.textContent = t(st.neverSeen ? "room.neverSeen" : "room.noValid");
   }
   const up = lastUpload();
-  $("#rooms-note").textContent = up
-    ? `Panel posílá data dávkově, naposledy ${fmtDateTime(up, now())}. Hodnoty v kartách jsou z poslední dávky, živý stav ukazuje e-ink panel ve třídě.`
-    : "";
+  $("#rooms-note").textContent = up ? t("rooms.note", { when: fmtDateTime(up, now()) }) : "";
 }
 
 function focusRoom(id) {
@@ -482,24 +485,35 @@ function renderChart() {
     unit: "ppm",
     format: fmtInt,
     brush: true,
-    ariaLabel: "Průběh CO₂ v učebnách",
     bands: [{ from: CO2_WARN, to: CO2_LIMIT, kind: "warn" }, { from: CO2_LIMIT, to: 1e9, kind: "limit" }],
-    lines: [{ value: CO2_WARN, label: `${CO2_WARN} vyvětrat`, kind: "warn" }, { value: CO2_LIMIT, label: `${CO2_LIMIT} limit`, kind: "limit" }],
     onZoom: (a, b) => zoomTo(a, b),
     onReset: resetZoom,
   });
+  // Popisky se nastavují pokaždé, kvůli přepnutí jazyka.
+  Object.assign(mainChart.o, {
+    ariaLabel: t("chart.aria"),
+    lines: [
+      { value: CO2_WARN, label: t("chart.lineWarn", { v: CO2_WARN }), kind: "warn" },
+      { value: CO2_LIMIT, label: t("chart.lineLimit", { v: CO2_LIMIT }), kind: "limit" },
+    ],
+  });
+  mainChart.svg.setAttribute("aria-label", mainChart.o.ariaLabel);
   mainChart.setData({ from, to, bucket: SLOT_S, series: visibleSeries(S.series), highlight: S.highlight });
-  $("#chart-sub").textContent = `${fmtDay(from)} – ${fmtDay(to)} · 10min průměry${S.school ? " · jen vyučování" : ""}`;
+  $("#chart-sub").textContent = t("chart.sub", { from: fmtDay(from), to: fmtDay(to) }) + (S.school ? t("chart.subSchool") : "");
   if (!$("#chart-table").hidden) renderChartTable();
 }
 
 $("#table-toggle").addEventListener("click", (e) => {
-  const t = $("#chart-table");
-  t.hidden = !t.hidden;
-  e.currentTarget.setAttribute("aria-expanded", !t.hidden);
-  e.currentTarget.textContent = t.hidden ? "Tabulka" : "Skrýt tabulku";
-  if (!t.hidden) renderChartTable();
+  const table = $("#chart-table");
+  table.hidden = !table.hidden;
+  e.currentTarget.setAttribute("aria-expanded", !table.hidden);
+  renderTableToggle();
+  if (!table.hidden) renderChartTable();
 });
+
+function renderTableToggle() {
+  $("#table-toggle").textContent = t($("#chart-table").hidden ? "chart.table" : "chart.tableHide");
+}
 
 /** Tabulka hodinových průměrů (přístupná alternativa ke grafu). */
 function renderChartTable() {
@@ -518,8 +532,8 @@ function renderChartTable() {
   const keys = [...hours.keys()].sort((a, b) => b - a);
   $("#chart-table").replaceChildren(
     h("table.stats.compact",
-      h("caption.sr", "Hodinové průměry CO₂ [ppm]"),
-      h("thead", h("tr", h("th", { scope: "col" }, "Hodina"), ...series.map((s) => h("th", { scope: "col" }, s.name)))),
+      h("caption.sr", t("chart.caption")),
+      h("thead", h("tr", h("th", { scope: "col" }, t("chart.hour")), ...series.map((s) => h("th", { scope: "col" }, s.name)))),
       h("tbody", ...keys.map((k) => h("tr",
         h("th", { scope: "row" }, `${fmtDay(k)} ${local(k).h}:00`),
         ...series.map((s) => {
@@ -552,7 +566,7 @@ function analysisData() {
 function renderAnalysis() {
   const rooms = analysisData();
   const { from, to } = currentRange();
-  $("#analysis-sub").textContent = `${fmtDay(from)} – ${fmtDay(to)}${S.school ? " · jen vyučování (po–pá 7:30–15:30)" : " · celý den"}`;
+  $("#analysis-sub").textContent = `${fmtDay(from)} – ${fmtDay(to)}${t(S.school ? "analysis.school" : "analysis.allDay")}`;
   renderInsights(rooms);
   renderStatsTable(rooms);
   renderShares(rooms);
@@ -567,23 +581,23 @@ function renderInsights(rooms) {
     h(`div.insight.insight-${it.kind}`,
       h("span.insight-icon", { "aria-hidden": "true" }, icon[it.kind]),
       h("p", h("strong", it.room), " ", it.text,
-        it.at ? h("button.link-btn", { type: "button", onclick: () => zoomTo(it.at.start - 3 * HOUR, it.at.end + 3 * HOUR, { from: it.at.start, to: it.at.end }) }, " ukázat") : null),
+        it.at ? h("button.link-btn", { type: "button", onclick: () => zoomTo(it.at.start - 3 * HOUR, it.at.end + 3 * HOUR, { from: it.at.start, to: it.at.end }) }, t("insight.show")) : null),
     ),
   ));
 }
 
 function renderStatsTable(rooms) {
   const rows = [
-    ["Průměr", (s) => `${fmtInt(s.mean)} ppm`],
-    ["Medián", (s) => `${fmtInt(s.median)} ppm`],
-    ["95. percentil", (s) => `${fmtInt(s.p95)} ppm`, "Hodnota, pod kterou je 95 % měření"],
-    ["Maximum", (s) => (s.max == null ? "–" : h("span", `${fmtInt(s.max)} ppm `, h("small.muted", fmtDateTime(s.maxT, now()))))],
-    [`Čas nad ${CO2_WARN} ppm`, (s) => fmtDuration(s.minutesWarnOrMore), null, (s) => (s.minutesWarnOrMore > 0 ? "warn" : "")],
-    [`Čas nad ${CO2_LIMIT} ppm`, (s) => fmtDuration(s.minutesLimit), null, (s) => (s.minutesLimit > 0 ? "limit" : "")],
-    [`Podíl nad ${CO2_LIMIT} ppm`, (s) => fmtPct(s.shares?.limit)],
-    ["Nejdelší úsek nad limitem", (s) => (s.longest ? fmtDuration(s.longest) : "–")],
-    ["Vyvětrání", (s) => `${s.ventilations.length}×`, `Pokles o ${VENT_DROP_PPM}+ ppm za 10 min z úrovně nad 900 ppm`],
-    ["Pokrytí daty", (s) => fmtPct(s.coverage)],
+    [t("stats.mean"), (s) => `${fmtInt(s.mean)} ppm`],
+    [t("stats.median"), (s) => `${fmtInt(s.median)} ppm`],
+    [t("stats.p95"), (s) => `${fmtInt(s.p95)} ppm`, t("stats.p95Hint")],
+    [t("stats.max"), (s) => (s.max == null ? "–" : h("span", `${fmtInt(s.max)} ppm `, h("small.muted", fmtDateTime(s.maxT, now()))))],
+    [t("stats.timeAbove", { v: CO2_WARN }), (s) => fmtDuration(s.minutesWarnOrMore), null, (s) => (s.minutesWarnOrMore > 0 ? "warn" : "")],
+    [t("stats.timeAbove", { v: CO2_LIMIT }), (s) => fmtDuration(s.minutesLimit), null, (s) => (s.minutesLimit > 0 ? "limit" : "")],
+    [t("stats.shareAbove", { v: CO2_LIMIT }), (s) => fmtPct(s.shares?.limit)],
+    [t("stats.longest"), (s) => (s.longest ? fmtDuration(s.longest) : "–")],
+    [t("stats.vents"), (s) => `${s.ventilations.length}×`, t("stats.ventsHint", { drop: VENT_DROP_PPM })],
+    [t("stats.coverage"), (s) => fmtPct(s.coverage)],
   ];
   $("#stats-table").replaceChildren(
     h("thead", h("tr", h("th", { scope: "col" }, ""), ...rooms.map((r) =>
@@ -598,7 +612,7 @@ function renderStatsTable(rooms) {
 }
 
 function renderShares(rooms) {
-  const cats = [["ok", `pod ${CO2_WARN}`], ["warn", `${CO2_WARN}–${CO2_LIMIT}`], ["limit", `nad ${CO2_LIMIT}`]];
+  const cats = [["ok", t("shares.below", { v: CO2_WARN })], ["warn", `${CO2_WARN}–${CO2_LIMIT}`], ["limit", t("shares.above", { v: CO2_LIMIT })]];
   $("#shares").replaceChildren(
     h("div.legend", ...cats.map(([c, l]) => h("span.legend-item", h(`span.swatch.swatch-${c}`), `${l} ppm`))),
     ...rooms.map((r) => {
@@ -610,7 +624,7 @@ function renderShares(rooms) {
             ...cats.filter(([c]) => sh[c] > 0).map(([c, l]) =>
               h(`span.seg-${c}`, { style: `flex-grow: ${sh[c]}`, title: `${l} ppm: ${fmtPct(sh[c])} (${fmtDuration((sh[c] * r.stats.n * SLOT_S) / 60)})` },
                 sh[c] >= 0.08 ? fmtPct(sh[c]) : "")))
-          : h("div.share-bar.empty", "bez dat"),
+          : h("div.share-bar.empty", t("noData")),
       );
     }),
   );
@@ -628,12 +642,12 @@ function renderEvents(rooms) {
   const el = $("#events");
   const list = rooms.flatMap((r) =>
     S.events === "episodes"
-      ? r.stats.episodes.map((e) => ({ r, t: e.start, end: e.end, main: `${fmtDuration(e.minutes)}`, sub: `špička ${fmtInt(e.peak)} ppm`, sev: e.peak }))
-      : r.stats.ventilations.map((v) => ({ r, t: v.t, end: v.end, main: `−${fmtInt(v.drop)} ppm`, sub: `${fmtInt(v.from)} → ${fmtInt(v.to)} ppm za ${fmtDuration(v.minutes)}`, sev: v.drop })),
+      ? r.stats.episodes.map((e) => ({ r, t: e.start, end: e.end, main: `${fmtDuration(e.minutes)}`, sub: t("events.peak", { v: fmtInt(e.peak) }), sev: e.peak }))
+      : r.stats.ventilations.map((v) => ({ r, t: v.t, end: v.end, main: `−${fmtInt(v.drop)} ppm`, sub: t("events.drop", { a: fmtInt(v.from), b: fmtInt(v.to), dur: fmtDuration(v.minutes) }), sev: v.drop })),
   ).sort((a, b) => b.t - a.t);
 
   if (!list.length) {
-    el.replaceChildren(h("p.empty-note", S.events === "episodes" ? `V rozsahu nebyla žádná učebna nad ${CO2_LIMIT} ppm. 🎉` : "V rozsahu nejsou žádné prudké poklesy CO₂."));
+    el.replaceChildren(h("p.empty-note", S.events === "episodes" ? t("events.noEpisodes", { v: CO2_LIMIT }) : t("events.noVents")));
     return;
   }
   el.replaceChildren(
@@ -642,7 +656,7 @@ function renderEvents(rooms) {
         h("li",
           h("button.event", {
             type: "button",
-            title: "Ukázat v grafu",
+            title: t("events.show"),
             onclick: () => { zoomTo(it.t - 3 * HOUR, it.end + 3 * HOUR, { from: it.t, to: it.end }); $("#prubeh").scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth" }); },
           },
           h("span.key", { style: `background: ${roomColor(it.r.id)}` }),
@@ -653,7 +667,7 @@ function renderEvents(rooms) {
         ),
       ),
     ),
-    ...(list.length > 40 ? [h("p.note", `Zobrazeno posledních 40 z ${list.length}.`)] : []),
+    ...(list.length > 40 ? [h("p.note", t("events.more", { n: list.length }))] : []),
   );
 }
 
@@ -685,14 +699,16 @@ function renderHeatmap(rooms) {
   const hours = Array.from({ length: h1 - h0 + 1 }, (_, i) => h0 + i);
   const days = [1, 2, 3, 4, 5, 6, 7];
 
-  const grid = h("div.heat", { role: "table", "aria-label": `Týdenní profil CO₂, ${room.name}`, style: `--cols: ${hours.length}` },
+  const grid = h("div.heat", { role: "table", "aria-label": t("heat.gridAria", { room: room.name }), style: `--cols: ${hours.length}` },
     h("div.heat-row.heat-hours", { role: "row" }, h("span", { role: "columnheader" }), ...hours.map((x) => h("span", { role: "columnheader" }, x % 2 === 0 ? `${x}` : ""))),
     ...days.map((wd) =>
       h("div.heat-row", { role: "row" },
-        h("span.heat-day", { role: "rowheader" }, WD_ABBR[wd]),
+        h("span.heat-day", { role: "rowheader" }, wdShort(wd)),
         ...hours.map((hr) => {
           const c = cells.find((x) => x.wd === wd && x.h === hr);
-          const label = c.n ? `${WD_LONG[wd]} ${hr}:00–${hr + 1}:00 · průměr ${fmtInt(c.mean)} ppm · ${c.n} měření` : `${WD_LONG[wd]} ${hr}:00 · bez dat`;
+          const label = c.n
+            ? t("heat.cell", { wd: wdLong(wd), h: hr, h1: hr + 1, mean: fmtInt(c.mean), n: c.n })
+            : t("heat.cellEmpty", { wd: wdLong(wd), h: hr });
           return h(`span.heat-cell.${heatClass(c.mean)}`, { role: "cell", tabindex: c.n ? "0" : null, title: label, "aria-label": label, "data-v": c.n ? Math.round(c.mean) : "" });
         }),
       ),
@@ -701,7 +717,7 @@ function renderHeatmap(rooms) {
   const legend = h("div.heat-legend",
     h("span.muted", "ppm"),
     ...["<600", "600", "800", "1000", "1200", "1500", "2000+"].map((l, i) => h("span.heat-key", h(`span.heat-cell.h-${i}`), l)),
-    h("span.heat-key", h("span.heat-cell.h-none"), "bez dat"),
+    h("span.heat-key", h("span.heat-cell.h-none"), t("noData")),
   );
   $("#heatmap").replaceChildren(grid, legend);
 }
@@ -745,37 +761,42 @@ function renderSystem() {
   const rows = S.status?.panel ?? [];
   const facts = $("#panel-facts");
   if (!panel) {
-    facts.replaceChildren(h("p.empty-note", "Panel zatím nic nenahrál."));
+    facts.replaceChildren(h("p.empty-note", t("panel.none")));
   } else {
     const fc = batteryForecast(rows);
     const exchTotal = (panel.exch_ok ?? 0) + (panel.exch_fail ?? 0);
     const expectedUploads = Math.min(30 * DAY, now() - (S.summary.uploads.first ?? now())) / (S.summary.upload_interval_s || 6 * HOUR);
     const fact = (k, v, sub) => h("div", h("dt", k), h("dd", v, sub ? h("small", sub) : null));
+    const pl = panelLangFact(S.summary);
     facts.replaceChildren(
-      fact("Baterie", panel.battery_pct != null ? `${panel.battery_pct} %` : "–", panel.battery_mv ? `${fmtInt(panel.battery_mv)} mV` : null),
-      fact("Odhad výdrže", fc?.days ? `~${fmtInt(fc.days)} dní` : "–", fc ? `${fmt1(fc.perDay)} %/den za 14 dní` : "málo dat"),
-      fact("Výměny s uzly", exchTotal ? fmtPct(panel.exch_ok / exchTotal) : "–", `${fmtInt(panel.exch_ok)} ok · ${fmtInt(panel.exch_fail)} chyb`),
-      fact("Nahrání (30 dní)", `${rows.length}×`, expectedUploads >= 1 ? `čekáno ~${fmtInt(expectedUploads)}` : null),
-      fact("Firmware", panel.fw ?? "–", panel.reset_reason ? `reset: ${panel.reset_reason}` : null),
-      fact("Cyklů od zapnutí", fmtInt(panel.cycle)),
+      fact(t("panel.battery"), panel.battery_pct != null ? fmtPct(panel.battery_pct / 100) : "–", panel.battery_mv ? `${fmtInt(panel.battery_mv)} mV` : null),
+      fact(t("panel.runtime"), fc?.days ? t("panel.runtimeDays", { n: fmtInt(fc.days) }) : "–", fc ? t("panel.runtimeTrend", { v: fmt1(fc.perDay) }) : t("panel.fewData")),
+      fact(t("panel.exchanges"), exchTotal ? fmtPct(panel.exch_ok / exchTotal) : "–", t("panel.exchangesSub", { ok: fmtInt(panel.exch_ok), fail: fmtInt(panel.exch_fail) })),
+      fact(t("panel.uploads"), `${rows.length}×`, expectedUploads >= 1 ? t("panel.expected", { n: fmtInt(expectedUploads) }) : null),
+      fact(t("panel.fw"), panel.fw ?? "–", panel.reset_reason ? t("panel.reset", { r: panel.reset_reason }) : null),
+      fact(t("panel.cycles"), fmtInt(panel.cycle)),
+      fact(t("panel.lang"), pl.value, pl.sub),
     );
   }
 
   const mv = rows.filter((r) => r.battery_mv != null);
   batteryChart ??= new LineChart($("#battery-chart"), {
     height: 200, yMin: 3300, yMax: 4300, unit: "mV", format: fmtInt, directLabels: false, gapS: 2 * DAY,
-    ariaLabel: "Napětí baterie panelu",
-    lines: [{ value: 3400, label: "3400 podpětí", kind: "limit" }, { value: 3600, label: "3600 návrat", kind: "warn" }],
   });
+  Object.assign(batteryChart.o, {
+    ariaLabel: t("battery.aria"),
+    lines: [{ value: 3400, label: t("battery.under"), kind: "limit" }, { value: 3600, label: t("battery.recover"), kind: "warn" }],
+  });
+  batteryChart.svg.setAttribute("aria-label", batteryChart.o.ariaLabel);
   batteryChart.setData({
     from: now() - 30 * DAY, to: now(), bucket: S.summary.upload_interval_s,
-    series: [{ id: "bat", name: "Baterie", color: "var(--ink)", t: mv.map((r) => r.received), v: mv.map((r) => r.battery_mv) }],
+    series: [{ id: "bat", name: t("battery.series"), color: "var(--ink)", t: mv.map((r) => r.received), v: mv.map((r) => r.battery_mv) }],
   });
 
   // Uzly.
   const ns = S.status?.nodes ?? [];
   $("#nodes-table").replaceChildren(
-    h("thead", h("tr", ...["Učebna", "Naposledy online", "Dostupnost", "Signál", "Restarty", "Stav čidla"].map((x) => h("th", { scope: "col" }, x)))),
+    h("thead", h("tr", ...t("nodes.cols").map((x) => h("th", { scope: "col" }, x)))),
     h("tbody", ...S.summary.rooms.map((room) => {
       const mine = ns.filter((n) => n.node_id === room.node_id);
       const on = mine.filter((n) => n.online);
@@ -784,11 +805,11 @@ function renderSystem() {
       const errs = decodeErr(room.status?.err);
       return h("tr",
         h("th", { scope: "row" }, h("span.key", { style: `background: ${roomColor(room.node_id)}` }), room.name),
-        h("td", room.last_online ? fmtDateTime(room.last_online, now()) : "nikdy"),
+        h("td", room.last_online ? fmtDateTime(room.last_online, now()) : t("nodes.never")),
         h("td.num", mine.length ? fmtPct(on.length / mine.length) : "–"),
         h("td", rssi != null ? h("span", signalIcon(Math.round(rssi)), h("small.muted", ` ${fmtInt(rssi)} dBm`)) : "–"),
-        h("td.num", { title: "Počet nových boot_id za 30 dní" }, boots > 1 ? `${boots - 1}×` : "0"),
-        h("td", errs.length ? errs.map((e) => h(`span.chip${e.serious ? ".chip-bad" : ""}`, e.label)) : room.status?.online ? "v pořádku" : "–"),
+        h("td.num", { title: t("nodes.bootsTitle") }, boots > 1 ? `${boots - 1}×` : "0"),
+        h("td", errs.length ? errs.map((e) => h(`span.chip${e.serious ? ".chip-bad" : ""}`, e.label)) : room.status?.online ? t("nodes.ok") : "–"),
       );
     })),
   );
@@ -796,7 +817,7 @@ function renderSystem() {
   // Nahrání.
   const last = [...rows].reverse().slice(0, 30);
   $("#uploads-table").replaceChildren(
-    h("thead", h("tr", ...["Čas", "Od minulého", "Uzly online", "Nové sloty", "Duplicity", "Baterie"].map((x) => h("th", { scope: "col" }, x)))),
+    h("thead", h("tr", ...t("uploads.cols").map((x) => h("th", { scope: "col" }, x)))),
     h("tbody", ...last.map((r, i) => {
       const prev = last[i + 1];
       const gap = prev ? r.received - prev.received : null;
@@ -807,7 +828,7 @@ function renderSystem() {
         h(`td.num${r.nodes_online < 3 ? ".cat-warn" : ""}`, `${r.nodes_online ?? "–"} / 3`),
         h("td.num", fmtInt(r.inserted)),
         h("td.num", r.duplicates ? fmtInt(r.duplicates) : "0"),
-        h("td.num", r.battery_pct != null ? `${r.battery_pct} %` : "–"),
+        h("td.num", r.battery_pct != null ? fmtPct(r.battery_pct / 100) : "–"),
       );
     })),
   );
@@ -833,11 +854,11 @@ $("#export-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const f = e.currentTarget;
   const rooms = [...f.querySelectorAll("input[name=ex-room]:checked")].map((x) => x.value);
-  if (!rooms.length) return void ($("#export-status").textContent = "Vyberte aspoň jednu učebnu.");
+  if (!rooms.length) return void ($("#export-status").textContent = t("export.pickRoom"));
   const all = f.querySelector("input[name=ex-range]:checked").value === "all";
   const { from, to } = currentRange();
   const status = $("#export-status");
-  status.textContent = "Stahuji…";
+  status.textContent = t("export.downloading");
   try {
     const { name, size } = await download("/v1/export", {
       node: rooms.length === 3 ? null : rooms.join(","),
@@ -845,9 +866,9 @@ $("#export-form").addEventListener("submit", async (e) => {
       format: f.querySelector("input[name=ex-format]:checked").value,
       iso: $("#ex-iso").checked ? 1 : null,
     });
-    status.textContent = `Uloženo: ${name} (${fmtInt(size / 1024)} kB)`;
+    status.textContent = t("export.saved", { name, kb: fmtInt(size / 1024) });
   } catch (err) {
-    status.textContent = err instanceof AuthError ? "Chybí oprávnění (token)." : "Export se nepovedl.";
+    status.textContent = t(err instanceof AuthError ? "export.noAuth" : "export.failed");
   }
 });
 
@@ -866,24 +887,18 @@ r = requests.get(
 df = pd.read_csv(io.StringIO(r.text), parse_dates=["time"])
 df["time"] = df["time"].dt.tz_convert("Europe/Prague")
 
-# hodinové průměry po učebnách
+${t("script.pyHourly")}
 hourly = df.pivot_table(index=pd.Grouper(key="time", freq="1h"),
                         columns="node_id", values="co2")
-print((df.co2 >= 1500).groupby(df.node_id).mean())   # podíl nad limitem`,
-    curl: `# všechny učebny, CSV s časem
+print((df.co2 >= 1500).groupby(df.node_id).mean())   ${t("script.pyShare")}`,
+    curl: `${t("script.curlAll")}
 curl -o canary.csv${auth} \\
   "${origin}/v1/export?format=csv&iso=1"
 
-# jen učebna 1 za posledních 7 dní
+${t("script.curlOne")}
 curl${auth} \\
   "${origin}/v1/export?node=1&from=$(( $(date +%s) - 7*86400 ))"`,
-    excel: `1. Stáhněte CSV tlačítkem vlevo.
-2. Data → Z textu/CSV → oddělovač „čárka“, kódování UTF-8.
-3. Místní čas z unixového sloupce ts (A):
-     =A2/86400 + DATUM(1970;1;1) + 1/24
-   (+1/24 = SEČ, v létě +2/24), formát buňky „datum a čas“.
-4. Kontingenční tabulka: řádky = čas (seskupit po hodinách),
-   sloupce = node_id, hodnoty = průměr z co2.`,
+    excel: t("script.excel"),
   };
 }
 
@@ -899,13 +914,15 @@ $("#snippet-seg").addEventListener("click", (e) => {
 });
 $("#snippet-copy").addEventListener("click", async (e) => {
   await navigator.clipboard.writeText($("#snippet code").textContent);
-  e.currentTarget.textContent = "Zkopírováno ✓";
-  setTimeout(() => (e.currentTarget.textContent = "Kopírovat"), 1800);
+  const btn = e.currentTarget;
+  btn.textContent = t("script.copied");
+  setTimeout(() => (btn.textContent = t("script.copy")), 1800);
 });
 
 // ------------------------------------------------------------ celkově
 
 function renderAll() {
+  renderSettings(S.summary);
   renderFreshness();
   renderHero();
   renderRooms();
@@ -933,13 +950,29 @@ $("#theme-toggle").addEventListener("click", () => {
 });
 applyTheme(localStorage.getItem("canary.theme"));
 
+/**
+ * Kam si kanárek může sednout (na horní hranu prvku). Hodně míst po celé
+ * stránce, aby měl vždy něco v okně; učebny, kde je zle, mají přednost.
+ * fracRange = kde na hraně (0 = vlevo, 1 = vpravo), los v rozsahu.
+ */
 function perches() {
   const out = [];
+  const add = (sel, fracRange, weight) => {
+    for (const el of document.querySelectorAll(sel)) out.push({ el, fracRange, weight });
+  };
   for (const card of document.querySelectorAll("#rooms .room")) {
     const w = { limit: 6, warn: 4 }[card.dataset.cat] ?? 1;
-    out.push({ el: card, frac: 0.82, weight: w });
+    out.push({ el: card, fracRange: [0.55, 0.88], weight: w });
   }
-  for (const el of document.querySelectorAll("main .card")) out.push({ el, frac: 0.9, weight: 0.6 });
+  add(".hero-title", [0.55, 0.95], 0.4);
+  add("main .card", [0.6, 0.92], 0.6);
+  add("main .section-head", [0.45, 0.9], 0.3);
+  add("#insights .insight", [0.6, 0.9], 0.4);
+  // Uvnitř dlouhých karet (tabulky, týdenní profil, epizody), ať je místo i uprostřed.
+  add("#stats-table tbody tr, #nodes-table tbody tr, #uploads-table tbody tr:nth-child(5n)", [0.7, 0.92], 0.15);
+  add("#heatmap .heat-row:nth-child(3n)", [0.75, 0.95], 0.15);
+  add("#events .event", [0.7, 0.92], 0.15);
+  add(".foot", [0.6, 0.9], 0.2);
   return out;
 }
 
@@ -966,6 +999,20 @@ const sectionObserver = new IntersectionObserver((entries) => {
 document.querySelectorAll("main .section").forEach((s) => sectionObserver.observe(s));
 
 // ----------------------------------------------------------------- start
+
+// Jazyk dashboardu: statické texty hned, dynamické po přepnutí překreslit.
+applyStatic();
+renderTableToggle();
+addEventListener("canary:lang", () => {
+  renderTableToggle();
+  if (S.summary) renderAll();
+});
+initSettings({ onSaved: (summaryPatch) => {
+  if (!S.summary) return;
+  S.summary.settings = summaryPatch;
+  renderSettings(S.summary);
+  renderSystem();
+} });
 
 captureTokenFromUrl();
 readUrl();

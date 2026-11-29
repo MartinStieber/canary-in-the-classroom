@@ -145,6 +145,9 @@ body.loading #main-chart, body.loading #heatmap, body.loading .stats { opacity: 
 .icon-btn:hover { background: var(--surface); border-color: var(--line); color: var(--ink); }
 .icon-btn svg { width: 18px; height: 18px; fill: currentColor; }
 #bird-toggle[aria-pressed="false"] svg { opacity: 0.35; }
+/* Změna jazyka panelu čeká na synchronizaci. */
+#settings-toggle { position: relative; }
+#settings-toggle[data-pending]::after { content: ""; position: absolute; top: 6px; right: 6px; width: 7px; height: 7px; border-radius: 50%; background: var(--warn); box-shadow: 0 0 0 2px var(--paper); }
 
 /* ---------------------------------------------------------------- hero */
 
@@ -402,9 +405,28 @@ body.loading #main-chart, body.loading #heatmap, body.loading .stats { opacity: 
 .login-error { color: var(--limit-text) !important; min-height: 1.4em; font-size: 13px; }
 .login .btn { width: 100%; }
 
+/* ------------------------------------------------------------- nastavení */
+
+.settings { border: none; border-radius: 20px; padding: 22px 24px 24px; max-width: 440px; width: calc(100% - 32px); background: var(--surface); color: var(--ink); box-shadow: 0 30px 80px -20px rgba(0, 0, 0, 0.45); }
+.settings::backdrop { background: color-mix(in srgb, var(--paper) 70%, transparent); backdrop-filter: blur(6px); }
+.settings-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
+.settings-head h2 { font-size: 20px; margin: 0; }
+.settings-group { padding: 14px 0 4px; border-top: 1px solid var(--line); margin-top: 10px; }
+.settings-group h3 { font-size: 15px; margin: 0 0 10px; }
+.settings-group .note { margin: 8px 0 0; }
+.settings-status { margin: 10px 0 0; padding: 8px 12px; border-radius: 10px; background: var(--surface-2); font-size: 14px; }
+.settings-status:empty { display: none; }
+.settings-status[data-state="pending"] { background: color-mix(in srgb, var(--warn) 22%, var(--surface)); color: var(--warn-text); }
+.settings-token { display: grid; gap: 6px; margin-top: 14px; font-size: 13px; color: var(--ink-2); }
+.settings-token input { font: inherit; color: var(--ink); padding: 9px 12px; border-radius: 10px; border: 1px solid var(--line-strong); background: var(--paper); }
+.settings .btn { margin-top: 12px; }
+.settings .btn:disabled { opacity: 0.45; cursor: default; }
+.settings-msg:empty { display: none; }
+
 /* --------------------------------------------------------------- kanárek */
 
-.canary { position: absolute; top: 0; left: 0; z-index: 25; width: 64px; height: 56px; pointer-events: none; will-change: transform; }
+/* 1,3× viewBox 64 × 56 (SCALE v canary.js) */
+.canary { position: absolute; top: 0; left: 0; z-index: 25; width: 83px; height: 73px; pointer-events: none; will-change: transform; }
 .canary-bird { display: block; padding: 0; border: none; background: none; cursor: pointer; pointer-events: auto; border-radius: 50%; }
 .canary-svg { display: block; overflow: visible; transform-origin: 50% 90%; }
 .canary-svg * { transform-box: fill-box; }
@@ -436,6 +458,10 @@ body.loading #main-chart, body.loading #heatmap, body.loading .stats { opacity: 
 .canary[data-mood="sleep"] .eye-closed { display: inline; }
 .canary[data-mood="sleep"] .c-head { transform: rotate(10deg) translateY(2px); }
 .canary[data-mood="sleep"] .c-body { animation-duration: 5s; }
+/* Spící kanárek se při přeletu probudí (oči otevřené, hlava rovně). */
+.canary.flying[data-mood="sleep"] .eye-open { display: inline; }
+.canary.flying[data-mood="sleep"] .eye-closed { display: none; }
+.canary.flying[data-mood="sleep"] .c-head { transform: none; }
 .canary[data-mood="warn"] .c-wing { animation: fan 0.9s ease-in-out infinite alternate; }
 .canary[data-mood="limit"] .eye-open { display: none; }
 .canary[data-mood="limit"] .eye-x { display: inline; }
@@ -448,18 +474,18 @@ body.loading #main-chart, body.loading #heatmap, body.loading .stats { opacity: 
 .canary-icon .c-body { animation: none; }
 
 .canary-bubble {
-  position: absolute; bottom: 60px; left: 30px; width: max-content; max-width: 230px;
+  position: absolute; bottom: 78px; left: 40px; width: max-content; max-width: 230px;
   background: var(--surface); color: var(--ink); border: 1px solid var(--line-strong); border-radius: 14px 14px 14px 4px;
   padding: 8px 12px; font-size: 13.5px; line-height: 1.4; box-shadow: 0 10px 26px -12px rgba(0, 0, 0, 0.35);
   opacity: 0; transform: translateY(6px) scale(0.96); transform-origin: bottom left; transition: opacity 0.2s, transform 0.2s;
 }
-.canary-bubble.flip { left: auto; right: 30px; border-radius: 14px 14px 4px 14px; transform-origin: bottom right; }
+.canary-bubble.flip { left: auto; right: 40px; border-radius: 14px 14px 4px 14px; transform-origin: bottom right; }
 .canary-bubble.visible { opacity: 1; transform: none; }
 
-.canary-fx { position: absolute; left: 46px; top: 4px; font-size: 15px; font-weight: 700; color: var(--ink-2); animation: drift 2.4s ease-out forwards; pointer-events: none; }
-.canary-fx[data-fx="sleep"] { font-size: 12px; animation-duration: 3.2s; left: 40px; }
-.canary-fx[data-fx="limit"] { color: var(--ink-3); font-size: 18px; left: 54px; top: 14px; }
-.canary-fx[data-fx="warn"] { left: 14px; top: 18px; }
+.canary-fx { position: absolute; left: 60px; top: 5px; font-size: 18px; font-weight: 700; color: var(--ink-2); animation: drift 2.4s ease-out forwards; pointer-events: none; }
+.canary-fx[data-fx="sleep"] { font-size: 15px; animation-duration: 3.2s; left: 52px; }
+.canary-fx[data-fx="limit"] { color: var(--ink-3); font-size: 22px; left: 70px; top: 18px; }
+.canary-fx[data-fx="warn"] { left: 18px; top: 23px; }
 
 @keyframes breathe { 0%, 100% { transform: scaleY(1); } 50% { transform: scaleY(1.035); } }
 @keyframes hop { 0%, 100% { transform: translateY(0); } 35% { transform: translateY(-12px) rotate(-4deg); } 60% { transform: translateY(0) scaleY(0.92); } }

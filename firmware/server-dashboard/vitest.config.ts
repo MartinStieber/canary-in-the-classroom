@@ -9,7 +9,7 @@ export default defineConfig(async () => {
         wrangler: { configPath: "./wrangler.toml" },
         miniflare: {
           // Testy nepoužívají .dev.vars, tokeny jsou pevné tady.
-          bindings: { INGEST_TOKEN: "test-ingest", READ_TOKEN: "test-read", TEST_MIGRATIONS: migrations },
+          bindings: { INGEST_TOKEN: "test-ingest", READ_TOKEN: "test-read", ADMIN_TOKEN: "test-admin", TEST_MIGRATIONS: migrations },
         },
       }),
     ],

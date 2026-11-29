@@ -1,3 +1,4 @@
 # Zkopíruj do .dev.vars (je v .gitignore). Jen pro `wrangler dev` a testy.
 INGEST_TOKEN=dev-token
 # READ_TOKEN=dev-read   # jen pro zamčený režim (PUBLIC_READ = "0")
+# ADMIN_TOKEN=dev-admin # změna nastavení z dashboardu (jazyk panelu); bez něj platí INGEST_TOKEN

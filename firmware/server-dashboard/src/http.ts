@@ -79,6 +79,15 @@ export function canWrite(request: Request, env: Env): Promise<boolean> {
   return matchesAny(request, [env.INGEST_TOKEN]);
 }
 
+/**
+ * Změna nastavení (jazyk panelu): ADMIN_TOKEN, nebo INGEST_TOKEN.
+ * INGEST_TOKEN zná tým stejně (je v secrets.h panelu), ADMIN_TOKEN jde dát
+ * někomu, kdo smí měnit nastavení, ale nemá mít token pro zápis dat.
+ */
+export function canAdmin(request: Request, env: Env): Promise<boolean> {
+  return matchesAny(request, [env.ADMIN_TOKEN, env.INGEST_TOKEN]);
+}
+
 /** Čtení: veřejné (PUBLIC_READ = "1"), nebo READ_TOKEN, nebo INGEST_TOKEN. */
 export async function canRead(request: Request, env: Env, cfg: Config): Promise<boolean> {
   return cfg.publicRead || matchesAny(request, [env.READ_TOKEN, env.INGEST_TOKEN]);

@@ -47,11 +47,17 @@
  * Odpověď 200:
  *   { "ok": true, "server_unix": 1795872000,
  *     "ack": { "1": { "boot_id": "A1B2C3D4", "last_seq": 503 } },
- *     "inserted": 3, "duplicates": 0 }
+ *     "inserted": 3, "duplicates": 0, ["lang": "en"] }
  *
  *   - "ack" je klíčovaný node_id jako řetězcem. Uzel v něm je jen tehdy,
  *     když server jeho historii z tohoto požadavku uložil (nebo ji už měl).
  *   - Panel posune "odesláno do" jen po "ok": true a jen u uzlů v "ack".
+ *   - "lang" (CLOUD_LANG_*) = jazyk panelu nastavený na dashboardu. Server
+ *     ho posílá v každé úspěšné odpovědi, pokud je nastavený (bez nastavení
+ *     chybí a panel zůstane u svého, výchozí CLOUD_LANG_CS). Posílá se
+ *     pokaždé, aby se panel sám dorovnal, když se odpověď ztratí nebo panel
+ *     přijde o NVS. Panel ho uloží do NVS (jen když se liší) a při změně
+ *     v dalším cyklu překreslí displej. Neznámou hodnotu ignoruje.
  *
  * Odpověď s chybou (kód podle CLOUD_HTTP_*):
  *   { "ok": false, "error": CLOUD_ERR_* }
@@ -121,9 +127,15 @@
 #define CLOUD_K_SERVER_UNIX  "server_unix"
 #define CLOUD_K_ACK          "ack"
 #define CLOUD_K_LAST_SEQ     "last_seq"       // v "ack" spolu s CLOUD_K_BOOT_ID
+#define CLOUD_K_LANG         "lang"           // jazyk panelu (CLOUD_LANG_*), nepovinné
 #define CLOUD_K_INSERTED     "inserted"
 #define CLOUD_K_DUPLICATES   "duplicates"
 #define CLOUD_K_ERROR        "error"
+
+// ------------------------------------------------ hodnoty CLOUD_K_LANG
+
+#define CLOUD_LANG_CS "cs"  // čeština (výchozí)
+#define CLOUD_LANG_EN "en"  // angličtina
 
 // --------------------------------------------- hodnoty CLOUD_K_ERROR
 

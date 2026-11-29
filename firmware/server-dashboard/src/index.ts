@@ -5,6 +5,7 @@ import * as P from "./proto";
 import { canRead, config, fail, json } from "./http";
 import { handleIngest } from "./ingest";
 import { handleExport, handleSeries, handleStatus, handleSummary } from "./read";
+import { handleSettings } from "./settings";
 
 const READ_ROUTES: Record<string, (url: URL, env: Env) => Promise<Response>> = {
   "/v1/summary": (_url, env) => handleSummary(env),
@@ -25,6 +26,13 @@ async function route(request: Request, env: Env): Promise<Response> {
   // Bez tokenu a bez databáze: jestli Worker běží a jestli je čtení veřejné.
   if (path === "/v1/health") {
     return json({ ok: true, public_read: config(env).publicRead });
+  }
+
+  // GET = čtení (stejná pravidla jako ostatní čtení), PUT = jen s ADMIN_TOKEN.
+  if (path === "/v1/settings") {
+    const write = request.method !== "GET" && request.method !== "HEAD";
+    if (!write && !(await canRead(request, env, config(env)))) return fail(P.HTTP_UNAUTHORIZED, P.ERR_UNAUTHORIZED);
+    return handleSettings(request, env);
   }
 
   const handler = READ_ROUTES[path];

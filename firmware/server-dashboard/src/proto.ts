@@ -60,7 +60,15 @@ export const K_ACK = "ack";
 export const K_LAST_SEQ = "last_seq";
 export const K_INSERTED = "inserted";
 export const K_DUPLICATES = "duplicates";
+export const K_LANG = "lang"; // jazyk panelu, jen když je nastavený
 export const K_ERROR = "error";
+
+// Hodnoty K_LANG
+export const LANG_CS = "cs";
+export const LANG_EN = "en";
+export const LANGS: readonly string[] = [LANG_CS, LANG_EN];
+export type Lang = "cs" | "en";
+export const isLang = (x: unknown): x is Lang => typeof x === "string" && LANGS.includes(x);
 
 // Hodnoty K_ERROR
 export const ERR_BAD_JSON = "bad_json";

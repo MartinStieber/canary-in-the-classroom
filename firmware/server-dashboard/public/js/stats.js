@@ -1,7 +1,8 @@
 // Analýza 10min slotů v prohlížeči. Čas slotu (ts) je jeho KONEC, proto se pro
 // zařazení do hodiny / školní doby bere střed slotu (ts - 300 s).
 
-import { CO2_LIMIT, CO2_WARN, SLOT_S, isSchoolTime, local } from "./util.js";
+import { t } from "./i18n.js";
+import { CO2_LIMIT, CO2_WARN, SLOT_S, fmtPct, isSchoolTime, local, wdOn } from "./util.js";
 
 const MID = SLOT_S / 2;
 /** Pokles, který považujeme za vyvětrání: aspoň o tolik ppm za jeden slot. */
@@ -141,8 +142,6 @@ export function weekProfile(pts) {
   return cells;
 }
 
-const WD_IN = ["", "v pondělí", "v úterý", "ve středu", "ve čtvrtek", "v pátek", "v sobotu", "v neděli"];
-
 /**
  * Několik vět o tom, co data ukazují. Jen z čísel, žádné obecné rady.
  * rooms: [{ name, stats, profile }]
@@ -151,7 +150,7 @@ export function insights(rooms, { school }) {
   const out = [];
   const withData = rooms.filter((r) => r.stats.n > 0);
   if (!withData.length) return out;
-  const scope = school ? "školní doby" : "měřeného času";
+  const scope = t(school ? "insight.scopeSchool" : "insight.scopeAll");
 
   const worst = [...withData].sort((a, b) => (b.stats.shares?.limit ?? 0) - (a.stats.shares?.limit ?? 0))[0];
   if (worst.stats.shares.limit >= 0.02) {
@@ -160,31 +159,31 @@ export function insights(rooms, { school }) {
     out.push({
       kind: "limit",
       room: worst.name,
-      text: `je nad ${CO2_LIMIT} ppm ${Math.round(worst.stats.shares.limit * 100)} % ${scope}` +
-        (cell ? `, nejhůř ${WD_IN[cell.wd]} ${cell.h}–${cell.h + 1} h (průměr ${Math.round(cell.mean)} ppm).` : "."),
+      text: t("insight.limit", { limit: CO2_LIMIT, pct: fmtPct(worst.stats.shares.limit), scope }) +
+        (cell ? t("insight.limitWorst", { wd: wdOn(cell.wd), h: cell.h, h1: cell.h + 1, mean: Math.round(cell.mean) }) : "."),
     });
   }
 
   const good = withData.filter((r) => (r.stats.shares?.ok ?? 0) >= 0.9);
   for (const r of good.slice(0, 2)) {
-    out.push({ kind: "ok", room: r.name, text: `má ${Math.round(r.stats.shares.ok * 100)} % ${scope} pod ${CO2_WARN} ppm.` });
+    out.push({ kind: "ok", room: r.name, text: t("insight.ok", { pct: fmtPct(r.stats.shares.ok), scope, warn: CO2_WARN }) });
   }
 
   const longest = [...withData].sort((a, b) => b.stats.longest - a.stats.longest)[0];
   if (longest.stats.longest >= 40) {
     const ep = longest.stats.episodes.reduce((m, e) => (e.minutes > m.minutes ? e : m));
-    out.push({ kind: "episode", room: longest.name, text: `měla nejdelší úsek nad ${CO2_LIMIT} ppm: ${Math.round(ep.minutes)} min v kuse, špička ${Math.round(ep.peak)} ppm.`, at: ep });
+    out.push({ kind: "episode", room: longest.name, text: t("insight.episode", { limit: CO2_LIMIT, min: Math.round(ep.minutes), peak: Math.round(ep.peak) }), at: ep });
   }
 
   const vents = withData.map((r) => ({ r, n: r.stats.ventilations.length })).sort((a, b) => a.n - b.n);
   if (vents.length > 1 && vents.at(-1).n > 0) {
     const most = vents.at(-1);
-    out.push({ kind: "vent", room: most.r.name, text: `větrala nejčastěji: ${most.n}× prudký pokles CO₂ (o ${VENT_DROP_PPM}+ ppm za 10 min).` });
+    out.push({ kind: "vent", room: most.r.name, text: t("insight.vent", { n: most.n, drop: VENT_DROP_PPM }) });
   }
 
   const gaps = withData.filter((r) => r.stats.coverage != null && r.stats.coverage < 0.9);
   for (const r of gaps) {
-    out.push({ kind: "gap", room: r.name, text: `má data jen za ${Math.round(r.stats.coverage * 100)} % rozsahu (výpadek uzlu nebo panelu).` });
+    out.push({ kind: "gap", room: r.name, text: t("insight.gap", { pct: fmtPct(r.stats.coverage) }) });
   }
   return out;
 }
