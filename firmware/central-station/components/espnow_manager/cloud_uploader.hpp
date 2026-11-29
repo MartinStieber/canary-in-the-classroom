@@ -20,6 +20,7 @@
  *
  * - Nahrávají se jen sloty historie, které server ještě nepotvrdil ("ack").
  *   Co server potvrdil, se ukládá do NVS (namespace "cloud").
+ * - Jazyk panelu ("lang" v odpovědi) ukládá do NVS, čte ho language().
  * - Přihlašovací údaje jsou v secrets.h (mimo git, viz secrets.example.h).
  * - Jedna instance, volat z jednoho tasku. Síť a TLS běží v pomocném tasku
  *   s vlastním zásobníkem, hlavní task (3,5 kB) by na TLS nestačil.
@@ -46,6 +47,12 @@ public:
 
     /** true, pokud secrets.h obsahuje SSID a URL. */
     static bool configured();
+
+    /**
+     * Jazyk panelu uložený v NVS (poslední "lang" ze serveru), bez uložené
+     * hodnoty Lang::Cs. NVS si v případě potřeby inicializuje sám.
+     */
+    static cloud::Lang language();
 
     /**
      * Nahraje data. Blokuje, typicky jednotky sekund, nejvýše HARD_TIMEOUT_MS.
@@ -111,6 +118,8 @@ private:
     static uploaded_mark loadMark(uint8_t node_id);
     /** Uloží potvrzení uzlu, když se změnilo. */
     static void saveMark(uint8_t node_id, const uploaded_mark &mark);
+    /** Uloží jazyk, když se liší od uloženého. */
+    static void saveLanguage(cloud::Lang lang);
 
     /** Tělo pomocného tasku: Wi-Fi, HTTP, úklid. */
     static void taskMain(void *arg);

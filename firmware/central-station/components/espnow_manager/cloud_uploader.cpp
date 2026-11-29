@@ -254,6 +254,13 @@ CloudUploader::Result CloudUploader::upload(const EspNowManager::recv_data &rx, 
         ESP_LOGW(TAG, "Response has no valid server_unix, clock not set");
     }
 
+    // Jazyk posílá server v každé odpovědi, pokud je nastavený. Do NVS jen při
+    // změně (šetří flash). Panel podle language() pozná, že má překreslit.
+    if (resp.lang != cloud::Lang::Unknown)
+    {
+        saveLanguage(resp.lang);
+    }
+
     // Posunout "odesláno do" jen u uzlů, které server potvrdil a k odeslaným datům
     for (size_t i = 0; i < EspNowManager::NODE_COUNT; i++)
     {
@@ -544,6 +551,58 @@ void CloudUploader::saveMark(uint8_t node_id, const uploaded_mark &mark)
         ESP_LOGW(TAG, "Failed to save upload mark of node %u: %s",
                  static_cast<unsigned>(node_id), esp_err_to_name(err));
     }
+}
+
+namespace
+{
+constexpr const char *kLangKey = "lang";
+} // namespace
+
+cloud::Lang CloudUploader::language()
+{
+    uint8_t value = static_cast<uint8_t>(cloud::Lang::Cs);
+
+    nvs_flash_init(); // obvykle už proběhl v EspNowManager::begin(), opakování nevadí
+
+    nvs_handle_t handle = 0;
+    if (nvs_open(NVS_NAMESPACE, NVS_READONLY, &handle) == ESP_OK)
+    {
+        nvs_get_u8(handle, kLangKey, &value); // chybí = zůstane výchozí čeština
+        nvs_close(handle);
+    }
+
+    const auto lang = static_cast<cloud::Lang>(value);
+    return lang == cloud::Lang::En ? cloud::Lang::En : cloud::Lang::Cs;
+}
+
+void CloudUploader::saveLanguage(cloud::Lang lang)
+{
+    if (lang == language())
+    {
+        return;
+    }
+
+    nvs_handle_t handle = 0;
+    esp_err_t err = nvs_open(NVS_NAMESPACE, NVS_READWRITE, &handle);
+    if (err == ESP_OK)
+    {
+        err = nvs_set_u8(handle, kLangKey, static_cast<uint8_t>(lang));
+        if (err == ESP_OK)
+        {
+            err = nvs_commit(handle);
+        }
+        nvs_close(handle);
+    }
+
+    if (err != ESP_OK)
+    {
+        // Nevadí: server jazyk pošle i při příštím nahrání
+        ESP_LOGW(TAG, "Failed to save language: %s", esp_err_to_name(err));
+        return;
+    }
+
+    ESP_LOGI(TAG, "Panel language changed to %s",
+             lang == cloud::Lang::En ? CLOUD_LANG_EN : CLOUD_LANG_CS);
 }
 
 // --------------------------------------------------------------- UploadSchedule

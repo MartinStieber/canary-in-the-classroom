@@ -534,6 +534,22 @@ bool parseIngestResponse(const char *body, size_t len, IngestResponse &out)
         out.duplicates = number;
     }
 
+    // "lang": jen známé hodnoty, cokoli jiného = Unknown (panel zůstane u svého)
+    const char *lang = findMember(root, end, CLOUD_K_LANG);
+    const auto isString = [&](const char *value) {
+        const size_t n = strlen(value);
+        return lang != nullptr && static_cast<size_t>(end - lang) >= n + 2 && lang[0] == '"' &&
+               memcmp(lang + 1, value, n) == 0 && lang[n + 1] == '"';
+    };
+    if (isString(CLOUD_LANG_CS))
+    {
+        out.lang = Lang::Cs;
+    }
+    else if (isString(CLOUD_LANG_EN))
+    {
+        out.lang = Lang::En;
+    }
+
     const char *ack = findMember(root, end, CLOUD_K_ACK);
 
     if (ack != nullptr && *ack == '{')

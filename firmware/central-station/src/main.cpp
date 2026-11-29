@@ -3,7 +3,8 @@
 // Jeden běh app_main() = jeden cyklus:
 //   1. změřit baterii (při kritickém napětí jen výzva k nabití a spánek),
 //   2. ESP-NOW: stáhnout měření a historii z uzlů, vypnout Wi-Fi,
-//   3. přepsat výsledek do dashboardu a překreslit e-paper,
+//   3. přepsat výsledek do dashboardu a překreslit e-paper, když je potřeba
+//      (každých 30 min, nebo hned při změně kategorie učebny či jazyka),
 //   4. když je na řadě, nahrát data na server (Wi-Fi + HTTPS) a podle
 //      odpovědi srovnat hodiny; bez platných hodin se nahrává už před
 //      krokem 3, aby displej hned ukázal čas,
@@ -45,6 +46,15 @@ constexpr uint64_t kCyclePeriodUs = 10ULL * 60 * 1000 * 1000;
 
 /** Nejkratší spánek, kdyby se cyklus protáhl přes celou periodu. */
 constexpr uint64_t kMinSleepUs = 30ULL * 1000 * 1000;
+
+/**
+ * Překreslení displeje (~77 % spotřeby panelu). Pravidelně každé 3 cykly
+ * (30 min, data na displeji tedy nejvýš 30 min stará), dřív jen když se
+ * změní kategorie některé učebny (V POŘÁDKU / VYVĚTRAT / NAD LIMITEM,
+ * odpojeno, chyba čidla; dolů s hysterezí dash::kCo2HysteresisPpm), jazyk,
+ * nebo se poprvé nastaví hodiny. Každé překreslení je plné (bez ghostingu).
+ */
+constexpr uint8_t kRedrawEveryCycles = 3;
 
 /** Názvy učeben, index = node_id - 1. TODO: doplnit skutečné učebny. */
 constexpr const char *kRoomNames[dash::kRoomCount] = {
@@ -101,6 +111,16 @@ RTC_DATA_ATTR uint32_t s_exchangesFailed = 0;
 
 /** true = na displeji je výzva k nabití, není potřeba ji kreslit znovu. */
 RTC_DATA_ATTR bool s_lowBatteryShown = false;
+
+/** Co je teď na displeji; podle toho se rozhoduje, jestli překreslit. */
+struct ShownDashboard {
+    bool valid;            // false = na displeji dashboard není (po zapnutí, výzva k nabití, chyba)
+    uint8_t cyclesSince;   // cyklů od posledního překreslení
+    uint8_t language;      // dash::Language
+    bool clock;            // kreslilo se s platnými hodinami
+    uint8_t category[dash::kRoomCount];  // dash::Category
+};
+RTC_DATA_ATTR ShownDashboard s_shown = {};
 
 /** Kdy nahrávat na server. Po zapnutí (samé nuly) je nahrání na řadě hned. */
 RTC_DATA_ATTR UploadSchedule s_upload = {};
@@ -283,6 +303,39 @@ void applySync(dash::DashboardData &data, const EspNowManager::recv_data &rx, bo
     data.exchanges.failed = s_exchangesFailed;
 }
 
+// ---------------------------------------------------------------- překreslení
+
+dash::Language toDashLanguage(cloud::Lang lang)
+{
+    return lang == cloud::Lang::En ? dash::Language::En : dash::Language::Cs;
+}
+
+/** Proč překreslit (pro log), nebo nullptr, když displej může zůstat. */
+const char *redrawReason(const dash::DashboardData &data)
+{
+    if (!s_shown.valid) return "na displeji není dashboard";
+    if (static_cast<uint8_t>(data.language) != s_shown.language) return "změna jazyka";
+    if ((data.nowUnix != 0) != s_shown.clock) return "hodiny";
+    for (size_t i = 0; i < dash::kRoomCount; i++) {
+        const auto shown = static_cast<dash::Category>(s_shown.category[i]);
+        if (dash::categoryWithHysteresis(data.rooms[i], shown) != shown) return "změna kategorie";
+    }
+    if (s_shown.cyclesSince + 1 >= kRedrawEveryCycles) return "pravidelně";
+    return nullptr;
+}
+
+/** Zapamatuje si, co je po úspěšném překreslení na displeji. */
+void rememberShown(const dash::DashboardData &data)
+{
+    s_shown.valid = true;
+    s_shown.cyclesSince = 0;
+    s_shown.language = static_cast<uint8_t>(data.language);
+    s_shown.clock = data.nowUnix != 0;
+    for (size_t i = 0; i < dash::kRoomCount; i++) {
+        s_shown.category[i] = static_cast<uint8_t>(dash::categoryOf(data.rooms[i]));
+    }
+}
+
 // --------------------------------------------------------------------- cloud
 
 /** Textový důvod posledního resetu pro stav panelu na serveru. */
@@ -378,6 +431,8 @@ extern "C" void app_main(void)
         if (batteryV < threshold) { // baterie je (stále) kriticky vybitá
             if (!s_lowBatteryShown) { // výzva ještě není na displeji -> nakreslit ji (jen jednou)
                 ESP_LOGW(TAG, "kritické napětí baterie, zobrazuji výzvu k nabití");
+                dashboard.data.language = toDashLanguage(CloudUploader::language());
+                s_shown.valid = false; // dashboard přepíše výzva, po nabití ho nakreslit hned
                 esp_err_t err = dashboard.begin(epdCfg);
                 if (err == ESP_OK) err = dashboard.showLowBattery(batteryV); // displej připraven -> kreslit
                 if (err == ESP_OK) { // povedlo se -> příště už nepřekreslovat
@@ -417,11 +472,27 @@ extern "C" void app_main(void)
         dashboard.data.battery.percent = batteryPercent(batteryV);
     }
 
-    // Displej se zapíná až teď, aby neběžel souběžně s Wi-Fi
-    esp_err_t err = dashboard.begin(epdCfg);
-    if (err == ESP_OK) err = dashboard.refresh(); // displej připraven -> vykreslit (12 až 20 s)
-    if (err != ESP_OK) { // selhalo zapnutí nebo překreslení, na displeji zůstane starý obraz
-        ESP_LOGE(TAG, "displej: %s", esp_err_to_name(err));
+    // Jazyk z NVS (poslední "lang" ze serveru). Když ho změní až nahrání
+    // v kroku 4, liší se v příštím cyklu od zobrazeného a displej se překreslí.
+    dashboard.data.language = toDashLanguage(CloudUploader::language());
+
+    // Překreslit jen když je důvod (viz kRedrawEveryCycles).
+    const char *reason = redrawReason(dashboard.data);
+    if (reason != nullptr) {
+        ESP_LOGI(TAG, "překresluji: %s", reason);
+        // Displej se zapíná až teď, aby neběžel souběžně s Wi-Fi
+        esp_err_t err = dashboard.begin(epdCfg);
+        if (err == ESP_OK) err = dashboard.refresh(); // displej připraven -> vykreslit (12 až 20 s)
+        if (err == ESP_OK) {
+            rememberShown(dashboard.data);
+        } else { // selhalo zapnutí nebo překreslení, na displeji zůstane starý obraz
+            ESP_LOGE(TAG, "displej: %s", esp_err_to_name(err));
+            s_shown.valid = false; // zkusit znovu v příštím cyklu
+        }
+    } else {
+        s_shown.cyclesSince++;
+        ESP_LOGI(TAG, "displej beze změny (%u. cyklus od překreslení)",
+                 static_cast<unsigned>(s_shown.cyclesSince));
     }
 
     // 4. Cloud. Až po překreslení a s vypnutým displejem, aby Wi-Fi neběžela

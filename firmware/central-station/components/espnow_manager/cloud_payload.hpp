@@ -65,6 +65,14 @@ struct NodeReport
 size_t buildIngestJson(char *buf, size_t size, int team, const PanelStatus &panel,
                        const NodeReport *nodes, size_t nodeCount);
 
+/** Jazyk panelu (CLOUD_K_LANG v odpovědi). Hodnota se ukládá do NVS, neměnit pořadí. */
+enum class Lang : uint8_t
+{
+    Unknown = 0, // chybí nebo neznámá hodnota
+    Cs = 1,      // CLOUD_LANG_CS (výchozí)
+    En = 2,      // CLOUD_LANG_EN
+};
+
 /** Potvrzení jednoho uzlu z odpovědi ("ack"). */
 struct Ack
 {
@@ -81,11 +89,12 @@ struct IngestResponse
     Ack ack[kMaxNodes];         // index = node_id - 1
     uint32_t inserted = 0;
     uint32_t duplicates = 0;
+    Lang lang = Lang::Unknown;  // jazyk nastavený na dashboardu; Unknown = server ho neposlal
 };
 
 /**
  * Přečte odpověď serveru. Neznámé klíče ignoruje, chybějící nepovinné
- * ("server_unix", "ack", "inserted", "duplicates") nechá na výchozí hodnotě.
+ * ("server_unix", "ack", "inserted", "duplicates", "lang") nechá na výchozí hodnotě.
  *
  * @return false, když tělo není platný JSON objekt nebo chybí "ok"
  */

@@ -89,7 +89,8 @@ public:
     /**
      * @brief Zobrazí testovací obrazovku s vymyšlenými hodnotami (pro ladění).
      *
-     * Členu data se nedotkne, takže další refresh() ukáže zase skutečné hodnoty.
+     * Členu data se nedotkne (převezme z něj jen jazyk), takže další refresh()
+     * ukáže zase skutečné hodnoty.
      * Blokuje stejně jako refresh().
      *
      * @return stejné jako refresh(), navíc ESP_ERR_NO_MEM
@@ -97,7 +98,7 @@ public:
     esp_err_t test(TestScreen screen = TestScreen::Demo);
 
     /**
-     * @brief Místo dashboardu zobrazí výzvu k nabití baterie.
+     * @brief Místo dashboardu zobrazí výzvu k nabití baterie (v jazyce data.language).
      *
      * Blokuje stejně jako refresh().
      *

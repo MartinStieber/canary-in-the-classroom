@@ -13,6 +13,6 @@ namespace dash {
 void render(epd_canvas_t &canvas, const DashboardData &data);
 
 /** @brief Vykreslí obrazovku "nabijte baterii" (přepíše celé plátno). */
-void renderLowBattery(epd_canvas_t &canvas, float voltageV);
+void renderLowBattery(epd_canvas_t &canvas, float voltageV, Language language);
 
 }  // namespace dash

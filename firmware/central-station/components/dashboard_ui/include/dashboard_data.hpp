@@ -27,6 +27,19 @@ inline constexpr int kCo2WarnPpm = 1000;
 /** Od této koncentrace CO2 [ppm] je dlaždice červená ("NAD LIMITEM"). */
 inline constexpr int kCo2LimitPpm = 1500;
 
+/**
+ * Hystereze pro rozhodnutí "kategorie se změnila" [ppm]. Nahoru se kategorie
+ * mění hned na prahu, dolů až o tolik pod ním (950 ppm, 1450 ppm). Displej
+ * tak neblikne kvůli šumu kolem prahu.
+ */
+inline constexpr int kCo2HysteresisPpm = 50;
+
+/** Jazyk textů na displeji. */
+enum class Language : std::uint8_t {
+    Cs,     /**< čeština (výchozí) */
+    En,     /**< angličtina */
+};
+
 /** Hodnota RSSI "neznámo" (skutečné RSSI je vždy záporné). */
 inline constexpr std::int8_t kRssiUnknown = 0;
 
@@ -124,11 +137,35 @@ private:
     History history_{};
 };
 
+/**
+ * Kategorie učebny tak, jak ji ukazuje dlaždice: stav uzlu, a když je měření
+ * platné, pásmo CO2 (V POŘÁDKU / VYVĚTRAT / NAD LIMITEM).
+ */
+enum class Category : std::uint8_t {
+    Offline,
+    SensorError,
+    Ok,
+    Warn,
+    Limit,
+};
+
+/** Kategorie podle aktuálních dat učebny (stejné prahy jako dlaždice). */
+Category categoryOf(const Room &room);
+
+/**
+ * Kategorie s hysterezí vůči té, která je právě na displeji (@p shown).
+ * Do horšího pásma přejde hned na prahu, do lepšího až kCo2HysteresisPpm pod
+ * ním. Změna stavu uzlu (odpojeno, chyba čidla) se projeví vždy.
+ * Slouží k rozhodnutí, jestli překreslit; kreslí se vždy categoryOf().
+ */
+Category categoryWithHysteresis(const Room &room, Category shown);
+
 /** Všechno, co dashboard zobrazuje. */
 struct DashboardData {
     std::array<Room, kRoomCount> rooms;     /**< Sloupce zleva doprava */
     Battery battery;
     ExchangeStats exchanges;
+    Language language = Language::Cs;       /**< Jazyk textů na displeji */
     /**
      * Čas, ke kterému data platí (unixový čas, UTC). Podle něj se vypíše čas
      * v záhlaví a hodiny pod časovou osou grafu. 0 nebo cokoli pod

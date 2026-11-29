@@ -68,6 +68,7 @@ esp_err_t Dashboard::test(TestScreen screen)
     if (!demo) return ESP_ERR_NO_MEM;
 
     fillDemoData(*demo);
+    demo->language = data.language;
     if (screen == TestScreen::ErrorStates) applyErrorStates(*demo);
 
     render(*canvas_, *demo);
@@ -78,7 +79,7 @@ esp_err_t Dashboard::showLowBattery(float voltageV)
 {
     if (!canvas_) return ESP_ERR_INVALID_STATE;
 
-    renderLowBattery(*canvas_, voltageV);
+    renderLowBattery(*canvas_, voltageV, data.language);
     return show();
 }
 
