@@ -4,6 +4,7 @@
 
 import * as P from "./proto";
 import { config, fail, intParam, json, nowUnix, type Config } from "./http";
+import { chargeBudget, checkBudget, estimateRows } from "./budget";
 import { panelLangState } from "./settings";
 
 const DAY = 86400;
@@ -49,14 +50,15 @@ export async function handleSummary(env: Env): Promise<Response> {
 
   const [panelRes, uploadsRes, ...nodeRes] = await db.batch([
     db.prepare("SELECT * FROM panel_status WHERE team = ?1 ORDER BY received DESC LIMIT 1").bind(team),
-    db.prepare("SELECT COUNT(*) AS n, MIN(received) AS first FROM panel_status WHERE team = ?1").bind(team),
+    // Jen první nahrání přes index (COUNT(*) by při každém pollu dashboardu četl celou tabulku).
+    db.prepare("SELECT received AS first FROM panel_status WHERE team = ?1 ORDER BY received ASC LIMIT 1").bind(team),
     ...perNode,
   ]);
 
   const panelLang = await panelLangState(db, team);
 
   const first = <T>(r: D1Result | undefined) => (r?.results[0] as T | undefined) ?? null;
-  const uploads = first<{ n: number; first: number | null }>(uploadsRes);
+  const uploads = first<{ first: number }>(uploadsRes);
 
   const rooms = NODE_IDS.map((id, i) => {
     const base = i * 4;
@@ -77,7 +79,7 @@ export async function handleSummary(env: Env): Promise<Response> {
     public_read: cfg.publicRead,
     slot_s: P.SLOT_S,
     panel: first<Record<string, unknown>>(panelRes),
-    uploads: { count: uploads?.n ?? 0, first: uploads?.first ?? null },
+    uploads: { first: uploads?.first ?? null },
     settings: { panel_lang: panelLang },
     rooms,
   });
@@ -102,7 +104,10 @@ export async function handleSeries(url: URL, env: Env): Promise<Response> {
      FROM samples WHERE team = ?1 AND node_id = ?2 AND ts > ?3 AND ts <= ?5
      GROUP BY t ORDER BY t`,
   );
+  const limited = await checkBudget(env.DB, estimateRows(from, to, nodes.length));
+  if (limited) return limited;
   const results = await env.DB.batch(nodes.map((id) => stmt.bind(cfg.dashboardTeam, id, from, bucket, to)));
+  await chargeBudget(env.DB, results);
 
   const out: Record<string, { t: number[]; v: (number | null)[] }> = {};
   nodes.forEach((id, i) => {
@@ -148,15 +153,19 @@ export async function handleExport(url: URL, env: Env): Promise<Response> {
   if (format !== "csv" && format !== "json") return fail(400, "bad_request", "format: csv nebo json");
   const iso = url.searchParams.get("iso") === "1";
 
+  // Bez from (nebo from=0) = všechno, ale nejvýš MAX_RANGE_S zpět (jako ostatní čtení).
   const now = nowUnix();
   const to = Math.min(intParam(url, "to", now), now + DAY);
-  const from = intParam(url, "from", 0);
+  const from = Math.max(intParam(url, "from", 0), to - MAX_RANGE_S);
 
   const stmt = env.DB.prepare(
     `SELECT ts, node_id, boot_id, seq, co2 FROM samples
      WHERE team = ?1 AND node_id = ?2 AND ts >= ?3 AND ts <= ?4 ORDER BY ts, seq`,
   );
+  const limited = await checkBudget(env.DB, estimateRows(from, to, nodes.length));
+  if (limited) return limited;
   const results = await env.DB.batch(nodes.map((id) => stmt.bind(cfg.dashboardTeam, id, from, to)));
+  await chargeBudget(env.DB, results);
   type Row = { ts: number; node_id: number; boot_id: string; seq: number; co2: number | null };
   const rows = results.flatMap((r) => (r.results ?? []) as Row[]).sort((a, b) => a.ts - b.ts || a.node_id - b.node_id);
 

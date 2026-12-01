@@ -1,6 +1,8 @@
 import { env, exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
+import { DAILY_READ_BUDGET } from "../src/budget";
 import { canRead, config } from "../src/http";
+import { lastSlotTime } from "../src/ingest";
 
 const BASE = "https://canary.test";
 const INGEST = { Authorization: "Bearer test-ingest", "Content-Type": "application/json" };
@@ -95,6 +97,28 @@ describe("POST /v1/ingest", () => {
     expect(body.ack["1"]).toEqual({ boot_id: "DEADBEEF", last_seq: 1 });
     const boots = await env.DB.prepare("SELECT DISTINCT boot_id FROM samples ORDER BY boot_id").all<Json>();
     expect(boots.results.map((r) => r.boot_id)).toEqual(["A1B2C3D4", "DEADBEEF"]);
+  });
+
+  it("další dávka navazuje na čas posledního uloženého slotu", async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const slot = Math.floor(now / 600) * 600;
+    // Předchozí dávka odhadla čas o slot dřív, než by vyšel z "teď"
+    await env.DB.prepare("INSERT INTO samples (team, node_id, boot_id, seq, ts, co2) VALUES (1, 1, 'A1B2C3D4', 500, ?1, 1100)")
+      .bind(slot - 1200).run();
+    await post(payload());
+    const rows = await env.DB.prepare("SELECT seq, ts FROM samples ORDER BY seq").all<Json>();
+    const ts = rows.results.map((r) => r.ts);
+    expect(ts).toEqual([slot - 1200, slot - 1200 + 600, slot - 1200 + 1200, slot - 1200 + 1800]);
+  });
+
+  it("navázání: jiné boot_id nebo velký rozdíl od odhadu = odhad z teď", () => {
+    const now = 1_800_000_000;
+    const slot = Math.floor(now / 600) * 600;
+    expect(lastSlotTime(now, 10, null)).toBe(slot);
+    expect(lastSlotTime(now, 10, { seq: 9, ts: slot - 600 })).toBe(slot);
+    expect(lastSlotTime(now, 10, { seq: 9, ts: slot - 1200 })).toBe(slot - 600);
+    expect(lastSlotTime(now, 10, { seq: 9, ts: slot - 86400 })).toBe(slot);
+    expect(lastSlotTime(now, 10, { seq: 11, ts: slot })).toBe(slot);
   });
 
   it("0 v historii se uloží jako NULL (slot bez měření)", async () => {
@@ -200,7 +224,7 @@ describe("čtení", () => {
   it("summary vrací poslední stav a názvy učeben", async () => {
     await post(payload());
     const body = (await (await get("/v1/summary")).json()) as Json;
-    expect(body.uploads.count).toBe(1);
+    expect(body.uploads.first).toBe(body.panel.received);
     expect(body.panel.battery_pct).toBe(78);
     expect(body.rooms).toHaveLength(3);
     expect(body.rooms[0].name).toBe("Učebna 1");
@@ -229,9 +253,41 @@ describe("čtení", () => {
     expect(lines[1]).toMatch(/^\d+,1,A1B2C3D4,501,1180$/);
   });
 
+  it("export bez from je omezený na 400 dní zpět", async () => {
+    const res = await get("/v1/export?format=csv");
+    const name = res.headers.get("Content-Disposition")!.match(/-(\d+)-(\d+)\.csv/)!;
+    expect(Number(name[2]) - Number(name[1])).toBe(400 * 86400);
+  });
+
+  it("series a export se připisují do denního rozpočtu čtení", async () => {
+    await post(payload());
+    await get("/v1/export?node=1");
+    const row = await env.DB.prepare("SELECT rows FROM read_budget").first<{ rows: number }>();
+    expect(row!.rows).toBeGreaterThan(0);
+  });
+
+  it("po vyčerpání rozpočtu vrací series i export 429, ingest a summary dál fungují", async () => {
+    const day = Math.floor(Date.now() / 1000 / 86400);
+    await env.DB.prepare("INSERT INTO read_budget (day, rows) VALUES (?1, ?2)").bind(day, DAILY_READ_BUDGET).run();
+    for (const path of ["/v1/export", "/v1/series?node=1"]) {
+      const res = await get(path);
+      expect(res.status).toBe(429);
+      expect(Number(res.headers.get("Retry-After"))).toBeGreaterThan(0);
+      expect(((await res.json()) as Json).error).toBe("rate_limited");
+    }
+    expect((await post(payload())).status).toBe(200);
+    expect((await get("/v1/summary")).status).toBe(200);
+  });
+
   it("export odmítne neznámý uzel", async () => {
     const res = await get("/v1/export?node=9");
     expect(res.status).toBe(400);
+  });
+
+  it("neplatné DASHBOARD_TEAM a ROOM_NAMES nerozbijí konfiguraci", () => {
+    const cfg = config({ ...env, DASHBOARD_TEAM: "x", ROOM_NAMES: '{"1":"A","2":5,"3":""}' } as unknown as Env);
+    expect(cfg.dashboardTeam).toBe(1);
+    expect(cfg.roomNames).toEqual({ "1": "A" });
   });
 
   it("health je bez tokenu", async () => {
@@ -302,7 +358,7 @@ describe("jazyk panelu", () => {
   it.each([
     ["bez tokenu", () => exports.default.fetch(`${BASE}/v1/settings`, { method: "PUT", body: "{}" }), 401],
     ["čtecí token nestačí", () => put({ panel_lang: "en" }, "test-read"), 401],
-    ["INGEST_TOKEN smí", () => put({ panel_lang: "en" }, "test-ingest"), 200],
+    ["INGEST_TOKEN nestačí (zůstal by v prohlížeči)", () => put({ panel_lang: "en" }, "test-ingest"), 401],
     ["neznámý jazyk", () => put({ panel_lang: "de" }), 400],
     ["není JSON", () => exports.default.fetch(`${BASE}/v1/settings`, { method: "PUT", headers: { Authorization: "Bearer test-admin" }, body: "{" }), 400],
   ])("PUT /v1/settings: %s", async (_name, run, status) => {

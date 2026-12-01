@@ -1,6 +1,6 @@
 // Dashboard: načtení dat, filtr rozsahu, vykreslení sekcí.
 
-import { AuthError, captureTokenFromUrl, download, getJson, getToken, setToken } from "./api.js";
+import { AuthError, LimitError, captureTokenFromUrl, download, getJson, getToken, setToken } from "./api.js";
 import { AirField } from "./air.js";
 import { Canary, canaryIcon } from "./canary.js";
 import { LineChart, sparkline } from "./chart.js";
@@ -24,6 +24,7 @@ const S = {
   series: null,
   spark: null,
   status: null,
+  loadedUpload: undefined, // lastUpload(), ke kterému jsou načtené series a status (undefined = zatím nic)
   range: "7d",
   custom: null, // { from, to } z kalendáře nebo přiblížení
   beforeZoom: null,
@@ -128,6 +129,7 @@ async function loadAll() {
   try {
     await loadSummary();
     await Promise.all([loadSeries(), loadStatus()]);
+    S.loadedUpload = lastUpload();
     renderAll();
   } catch (e) {
     handleError(e);
@@ -158,10 +160,12 @@ async function reloadRange() {
 async function poll() {
   if (document.hidden) return;
   try {
-    const before = lastUpload();
     await loadSummary();
-    if (lastUpload() !== before) {
+    // Porovnává se s nahráním, ke kterému jsou načtené řady, ne s předchozím
+    // summary: když načtení řad selže, další poll ho zkusí znovu.
+    if (lastUpload() !== S.loadedUpload) {
       await Promise.all([loadSeries(), loadStatus()]);
+      S.loadedUpload = lastUpload();
       renderAll();
     } else {
       renderFreshness();
@@ -236,7 +240,7 @@ function renderHero() {
   const rooms = S.summary.rooms.map((r) => ({ ...r, st: roomState(r) }));
   const up = lastUpload();
 
-  if (!S.summary.uploads.count) {
+  if (S.summary.uploads.first == null) {
     lead.replaceChildren(
       t("hero.empty"),
       h("span.muted", t("hero.dev")), h("code", "npm run db:demo"), t("hero.or"), h("code", "npm run simulate"), ".",
@@ -870,7 +874,7 @@ $("#export-form").addEventListener("submit", async (e) => {
     });
     status.textContent = t("export.saved", { name, kb: fmtInt(size / 1024) });
   } catch (err) {
-    status.textContent = t(err instanceof AuthError ? "export.noAuth" : "export.failed");
+    status.textContent = t(err instanceof AuthError ? "export.noAuth" : err instanceof LimitError ? "export.limited" : "export.failed");
   }
 });
 

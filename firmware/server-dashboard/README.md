@@ -103,18 +103,20 @@ Opakované odeslání téže dávky je bezpečné (test `opakované odeslání j
 | Endpoint | Autorizace | Co vrací |
 |---|---|---|
 | `POST /v1/ingest` | `INGEST_TOKEN` | viz výše |
-| `GET /v1/export?node=1,2&from=&to=&format=csv\|json&iso=1` | veřejné | Sloty `ts,node_id,boot_id,seq,co2` (podle `cloud_proto.hpp`). Navíc: `node` vynechat = všechny uzly, `format=json`, `iso=1` přidá sloupec `time` (UTC). |
+| `GET /v1/export?node=1,2&from=&to=&format=csv\|json&iso=1` | veřejné | Sloty `ts,node_id,boot_id,seq,co2` (podle `cloud_proto.hpp`). Navíc: `node` vynechat = všechny uzly, `format=json`, `iso=1` přidá sloupec `time` (UTC). Bez `from` = všechno, nejvýš 400 dní zpět. |
 | `GET /v1/summary` | veřejné | Poslední stav panelu a uzlů, poslední slot, názvy učeben (dashboard) |
 | `GET /v1/series?node=&from=&to=&bucket=600` | veřejné | Průběh CO₂ po uzlech, `bucket` = průměrování v s (násobek 600) |
 | `GET /v1/status?from=&to=` | veřejné | Historie nahrání (baterie, počty slotů) a stavu uzlů (RSSI, chyby, `boot_id`) |
 | `GET /v1/settings` | veřejné | Jazyk panelu: `{ panel_lang: { lang, requested_at, sent_at, status } }`, `null` = nenastaveno. Je i v `/v1/summary` jako `settings`. |
-| `PUT /v1/settings` | `ADMIN_TOKEN` nebo `INGEST_TOKEN` | Tělo `{ "panel_lang": "cs" \| "en" }`, změní jazyk panelu |
+| `PUT /v1/settings` | `ADMIN_TOKEN` | Tělo `{ "panel_lang": "cs" \| "en" }`, změní jazyk panelu |
 | `GET /v1/health` | žádná | `{ ok, public_read }`, bez databáze |
 
 ### Jazyk
 
 - **Dashboard** (cs/en): ikona ozubeného kola vpravo nahoře. Drží se jen v `localStorage` prohlížeče, mění se hned. Texty jsou v `public/js/i18n.js`, statické texty v `index.html` mají atributy `data-i18n*`. Názvy učeben se nepřekládají (jsou z `ROOM_NAMES`).
-- **Panel**: ve stejném dialogu, uložení chce `ADMIN_TOKEN` (nebo `INGEST_TOKEN`). Server drží nastavení v tabulce `panel_settings` a posílá `"lang"` v **každé** úspěšné odpovědi na ingest (když se odpověď ztratí nebo panel přijde o NVS, dorovná se příště). Panel jazyk zpět nehlásí. Stavy: `pending` = panel ho dostane při příští synchronizaci (dashboard ukáže odhad času), `sent` = odesláno, na displeji do 10 min. Bez nastavení server jazyk neposílá a panel kreslí česky.
+- **Panel**: ve stejném dialogu, uložení chce `ADMIN_TOKEN` (`INGEST_TOKEN` nestačí, viz Bezpečnost). Server drží nastavení v tabulce `panel_settings` a posílá `"lang"` v **každé** úspěšné odpovědi na ingest (když se odpověď ztratí nebo panel přijde o NVS, dorovná se příště). Panel jazyk zpět nehlásí. Stavy: `pending` = panel ho dostane při příští synchronizaci (dashboard ukáže odhad času), `sent` = odesláno, na displeji do 10 min. Bez nastavení server jazyk neposílá a panel kreslí česky.
+
+`/v1/series` a `/v1/export` mají společný denní rozpočet přečtených řádků D1 (`DAILY_READ_BUDGET` v [`src/budget.ts`](src/budget.ts), 2 M ze 5 M free limitu, tabulka `read_budget`). Po jeho vyčerpání vrací `429 rate_limited` s `Retry-After` do půlnoci UTC; ingest a summary dál fungují.
 
 Čtení je veřejné (`PUBLIC_READ = "1"`), zapisovat jde jen s `INGEST_TOKEN`. Kdyby se čtení někdy zamklo (`PUBLIC_READ = "0"`), čtecí endpointy chtějí `READ_TOKEN` (nebo `INGEST_TOKEN`) a dashboard si o token řekne. Všechny časy jsou unixové sekundy (UTC).
 
@@ -128,7 +130,7 @@ Opakované odeslání téže dávky je bezpečné (test `opakované odeslání j
 | `ROOM_NAMES` | `Učebna 1–3` | JSON `{"1":"SE3.143",…}`, panel názvy neposílá |
 | `UPLOAD_INTERVAL_S` | `21600` | Jak často panel nahrává (dashboard podle toho hlídá, jestli se neztratil) |
 
-Tajemství `INGEST_TOKEN`, volitelně `ADMIN_TOKEN` (změna jazyka panelu z dashboardu) a `READ_TOKEN` (jen pro zamčený režim): produkce přes `wrangler secret put`, lokálně `.dev.vars` (v `.gitignore`).
+Tajemství `INGEST_TOKEN`, volitelně `ADMIN_TOKEN` (změna jazyka panelu z dashboardu, bez něj jazyk změnit nejde) a `READ_TOKEN` (jen pro zamčený režim): produkce přes GitHub secrets (workflow je nahraje při deployi) nebo `wrangler secret put`, lokálně `.dev.vars` (v `.gitignore`).
 
 ## Schéma D1
 
@@ -183,7 +185,7 @@ server-dashboard/
 |---|---|---|
 | Požadavky na Worker | 100 000 / den | panel 4 / den, dashboard 5 na načtení + 1 za 2 min při otevřené záložce |
 | D1 zapsané řádky | 100 000 / den | ~1 000 / den (432 slotů + 16 řádků stavu, i se zápisy do indexů) |
-| D1 přečtené řádky | 5 M / den | ~5 000 na načtení dashboardu (7 dní); dotazy jdou přes index |
+| D1 přečtené řádky | 5 M / den | ~5 000 na načtení dashboardu (7 dní); dotazy jdou přes index; series + export nejvýš 2 M / den (`read_budget`) |
 | D1 velikost | 5 GB | rok dat ≈ desítky MB |
 | Statické soubory | neomezeně | nepočítají se do požadavků Workeru |
 
@@ -193,7 +195,8 @@ Od 1. 9. 2026 D1 na free plánu po překročení denního limitu vrací chyby a�
 
 - Repo je veřejné: tokeny jen přes `wrangler secret` a `.dev.vars`.
 - Dashboard a export jsou veřejné (rozhodnutí týmu, data jsou jen CO₂, teplota a vlhkost v učebnách). Zápis jen s `INGEST_TOKEN` (test), token se porovnává v konstantním čase.
-- Změna nastavení (`PUT /v1/settings`) jen s `ADMIN_TOKEN` nebo `INGEST_TOKEN`, čtecí token nestačí. Token se ukládá jen v `localStorage` prohlížeče, kde se zadal.
+- Změna nastavení (`PUT /v1/settings`) jen s `ADMIN_TOKEN`; čtecí token ani `INGEST_TOKEN` nestačí (na sdíleném počítači by v prohlížeči zůstal token pro zápis dat). Dashboard drží token jen v `sessionStorage` (do zavření karty).
+- Veřejné čtení nemůže vyčerpat denní limit D1 a tím vyřadit ingest: series a export mají denní rozpočet (viz API).
 - Dashboard: přísná CSP (`public/_headers`), žádné inline skripty ani styly, data ze serveru se vkládají jen jako text.
 - V zamčeném režimu jde sdílet odkaz s tokenem `https://…/#token=…` (fragment se na server neposílá, stránka si ho uloží a z adresy smaže). Používat jen `READ_TOKEN`, nikdy `INGEST_TOKEN`.
 

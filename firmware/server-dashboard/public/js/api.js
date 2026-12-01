@@ -5,6 +5,8 @@
 const KEY = "canary.readToken";
 
 export class AuthError extends Error {}
+/** 429: server vyčerpal denní limit čtení (viz src/budget.ts). */
+export class LimitError extends Error {}
 
 export function captureTokenFromUrl() {
   const m = location.hash.match(/(?:^#|&)token=([^&]+)/);
@@ -26,6 +28,7 @@ export async function api(path, params = {}) {
   const token = getToken();
   const res = await fetch(url, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
   if (res.status === 401) throw new AuthError("unauthorized");
+  if (res.status === 429) throw new LimitError("rate_limited");
   if (!res.ok) throw new Error(`${path}: HTTP ${res.status}`);
   return res;
 }

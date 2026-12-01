@@ -14,6 +14,30 @@ export function slotTime(now: number, lastSeq: number, seq: number): number {
   return Math.floor(now / P.SLOT_S) * P.SLOT_S - (lastSeq - seq) * P.SLOT_S;
 }
 
+/** Poslední uložený slot téže řady (team, node_id, boot_id). */
+export interface SlotAnchor {
+  seq: number;
+  ts: number;
+}
+
+/**
+ * Čas posledního slotu dávky. Když už je uložený dřívější slot stejné řady
+ * (stejné boot_id), navazuje na něj: ts = ts_uložený + (seq - seq_uložený) * SLOT_S.
+ * Sloty uzlu jdou přesně po 10 min, kdežto odhad z "teď" se mezi dávkami liší
+ * až o slot, takže by na hranici dávek vznikly dva sloty se stejným ts nebo
+ * mezera 20 min. Navazuje jen, když se navázaný čas od odhadu z "teď" liší
+ * nejvýš o jeden slot (jinak platí odhad z "teď", např. po dlouhé pauze).
+ */
+export function lastSlotTime(now: number, lastSeq: number, anchor: SlotAnchor | null): number {
+  const estimate = slotTime(now, lastSeq, lastSeq);
+  if (!anchor || anchor.seq > lastSeq) return estimate;
+  const chained = anchor.ts + (lastSeq - anchor.seq) * P.SLOT_S;
+  return Math.abs(chained - estimate) <= P.SLOT_S ? chained : estimate;
+}
+
+const LAST_STORED_SLOT = `
+SELECT seq, ts FROM samples WHERE team = ?1 AND node_id = ?2 AND boot_id = ?3 ORDER BY seq DESC LIMIT 1`;
+
 // Jedna dávka slotů = jeden SQL příkaz: pole CO2 jde jako jeden JSON parametr
 // a json_each z něj udělá řádky. Na free plánu je limit 100 parametrů na dotaz,
 // takže 144 hodnot po jedné by se nevešlo.
@@ -87,6 +111,13 @@ async function store(db: D1Database, data: IngestIn, now: number) {
   const stmts: D1PreparedStatement[] = [];
   const histNodes: { nodeId: string; count: number; ack: Ack }[] = [];
 
+  // Poslední uložené sloty řad, na které dávka navazuje (přes primární klíč, 1 řádek na uzel)
+  const withHist = data.nodes.flatMap((n) => (n.online && n.hist ? [n] : []));
+  const anchors = withHist.length
+    ? await db.batch(withHist.map((n) => db.prepare(LAST_STORED_SLOT).bind(data.team, n.node_id, n.boot_id)))
+    : [];
+  const anchorOf = new Map(withHist.map((n, i) => [n.node_id, (anchors[i]?.results[0] as SlotAnchor | undefined) ?? null]));
+
   for (const n of data.nodes) {
     if (n.online && n.hist) {
       const count = n.hist.co2.length;
@@ -94,7 +125,7 @@ async function store(db: D1Database, data: IngestIn, now: number) {
       stmts.push(
         db.prepare(INSERT_SAMPLES).bind(
           data.team, n.node_id, n.boot_id, n.hist.first_seq,
-          slotTime(now, lastSeq, lastSeq), count - 1, JSON.stringify(n.hist.co2),
+          lastSlotTime(now, lastSeq, anchorOf.get(n.node_id) ?? null), count - 1, JSON.stringify(n.hist.co2),
         ),
       );
       histNodes.push({ nodeId: String(n.node_id), count, ack: { [P.K_BOOT_ID]: n.boot_id, [P.K_LAST_SEQ]: lastSeq } });

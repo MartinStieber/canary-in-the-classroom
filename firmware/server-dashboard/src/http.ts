@@ -17,17 +17,25 @@ export function config(env: Env): Config {
     .map(Number)
     .filter(Number.isInteger);
 
-  let roomNames: Record<string, string> = {};
+  const roomNames: Record<string, string> = {};
   try {
     const parsed: unknown = JSON.parse(String(env.ROOM_NAMES ?? "{}"));
-    if (parsed && typeof parsed === "object") roomNames = parsed as Record<string, string>;
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      // Jen neprázdné řetězce; ostatní učebny dostanou "Učebna N".
+      for (const [k, v] of Object.entries(parsed)) if (typeof v === "string" && v.trim()) roomNames[k] = v;
+    }
   } catch {
-    // Špatný JSON v konfiguraci: dashboard použije "Učebna N".
+    console.warn("ROOM_NAMES není platný JSON, používám výchozí názvy učeben");
   }
+
+  // Neplatné DASHBOARD_TEAM (např. překlep) by dalo NaN a dashboard by byl tiše prázdný.
+  const fallbackTeam = teams[0] ?? 1;
+  const dashboardTeam = Number(env.DASHBOARD_TEAM ?? fallbackTeam);
+  if (!Number.isInteger(dashboardTeam)) console.warn(`DASHBOARD_TEAM "${env.DASHBOARD_TEAM}" není celé číslo, používám ${fallbackTeam}`);
 
   return {
     allowedTeams: new Set(teams),
-    dashboardTeam: Number(env.DASHBOARD_TEAM ?? teams[0] ?? 1),
+    dashboardTeam: Number.isInteger(dashboardTeam) ? dashboardTeam : fallbackTeam,
     publicRead: String(env.PUBLIC_READ ?? "0") === "1",
     roomNames,
     uploadIntervalS: Number(env.UPLOAD_INTERVAL_S ?? 21600) || 21600,
@@ -80,12 +88,13 @@ export function canWrite(request: Request, env: Env): Promise<boolean> {
 }
 
 /**
- * Změna nastavení (jazyk panelu): ADMIN_TOKEN, nebo INGEST_TOKEN.
- * INGEST_TOKEN zná tým stejně (je v secrets.h panelu), ADMIN_TOKEN jde dát
- * někomu, kdo smí měnit nastavení, ale nemá mít token pro zápis dat.
+ * Změna nastavení (jazyk panelu): jen ADMIN_TOKEN. INGEST_TOKEN tu záměrně
+ * neplatí: dashboard si token pamatuje v prohlížeči a na sdíleném (školním)
+ * počítači by tak zůstal token, kterým jde zapisovat data. Bez nastaveného
+ * ADMIN_TOKEN nastavení změnit nejde.
  */
 export function canAdmin(request: Request, env: Env): Promise<boolean> {
-  return matchesAny(request, [env.ADMIN_TOKEN, env.INGEST_TOKEN]);
+  return matchesAny(request, [env.ADMIN_TOKEN]);
 }
 
 /** Čtení: veřejné (PUBLIC_READ = "1"), nebo READ_TOKEN, nebo INGEST_TOKEN. */

@@ -4,7 +4,10 @@
 import { LANGS, LANG_NATIVE, getLang, setLang, t } from "./i18n.js";
 import { $, HOUR, fmtDateTime, h } from "./util.js";
 
+// Token jen v sessionStorage (do zavření karty), aby na sdíleném počítači nezůstal.
+// Starší verze ho ukládala natrvalo do localStorage: odtud ho smazat.
 const ADMIN_KEY = "canary.adminToken";
+localStorage.removeItem(ADMIN_KEY);
 
 let summary = null;
 let selected = null; // jazyk panelu vybraný v dialogu (ještě neuložený)
@@ -22,7 +25,7 @@ export function initSettings(opts = {}) {
   $("#settings-toggle").addEventListener("click", () => {
     selected = state()?.lang ?? DEFAULT_PANEL_LANG;
     $("#panel-lang-msg").textContent = "";
-    $("#admin-token").value = localStorage.getItem(ADMIN_KEY) ?? "";
+    $("#admin-token").value = sessionStorage.getItem(ADMIN_KEY) ?? "";
     render();
     dlg.showModal();
   });
@@ -123,7 +126,7 @@ async function save() {
     }
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const body = await res.json();
-    localStorage.setItem(ADMIN_KEY, token);
+    sessionStorage.setItem(ADMIN_KEY, token);
     msg.textContent = t("set.saved");
     onSaved({ ...summary?.settings, panel_lang: body.panel_lang });
   } catch (e) {
