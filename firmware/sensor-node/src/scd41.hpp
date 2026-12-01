@@ -26,6 +26,9 @@ public:
     esp_err_t start_periodic_measurement();
     esp_err_t stop_periodic_measurement();
     ReadStatus read_measurement(scd41_reading_t &out);
+    // Pokus o obnovu, když čidlo přestane měřit: volitelně reset sběrnice I2C,
+    // pak stop a znovu start periodického měření.
+    esp_err_t restart_measurement(bool reset_bus);
 
 private:
     i2c_master_bus_handle_t bus_handle_ = nullptr;

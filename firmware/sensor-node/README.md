@@ -22,3 +22,10 @@ Typické I2C piny ESP32 DevKit pro SCD41: SDA = GPIO21, SCL = GPIO22.
 ## Zapojení
 
 Schéma zapojení viz `../../hardware/`.
+
+## Chování při chybách
+
+- **MAC desky musí být v `../common/let_proto.hpp`** (`NODE_1_MAC` až `NODE_3_MAC`). Podle ní se určí `node_id`. Deska s neznámou MAC to zaloguje (`ESP_LOGE` při startu) a panelu neodpovídá, aby se nevydávala za jiný uzel.
+- **Obnova SCD41:** když 30 s nepřijde platný vzorek, uzel znovu spustí periodické měření (stop + start), od druhého pokusu i s resetem sběrnice I2C. Pokusy se opakují s rostoucím odstupem (max. 5 min), dokud čidlo nezačne měřit. Celá deska se nerestartuje, protože by přišla o 24h historii.
+- **Hodnoty mimo rozsah** (CO₂ < 300 nebo > 5000 ppm, např. 0 ppm hned po startu čidla) nastaví `LET_E_OUT_OF_RANGE`, ale do 10min průměrů ani do 15min trendu se nezapočítají.
+- `platformio.ini` má připnutou verzi platformy (`espressif32@7.0.1`, ESP-IDF 6.0.1), stejnou jako panel.

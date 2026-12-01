@@ -6,12 +6,16 @@
 #include <cstring>
 #include "esp_random.h"
 
-void SensorHistory::init()
+esp_err_t SensorHistory::init()
 {
     mutex_ = xSemaphoreCreateMutex();
+    if (mutex_ == nullptr) {
+        return ESP_ERR_NO_MEM;
+    }
     do {
         boot_id_ = esp_random();
     } while (boot_id_ == 0);
+    return ESP_OK;
 }
 
 uint32_t SensorHistory::hist_last_seq() const
@@ -34,7 +38,11 @@ void SensorHistory::record_sample(uint32_t now_s, const scd41_reading_t &reading
 
     error_latch_ &= ~(LET_E_SENSOR_NO_RESP | LET_E_CRC | LET_E_NOT_READY | LET_E_OUT_OF_RANGE);
     if (reading.co2_ppm < 300 || reading.co2_ppm > 5000) {
+        // Hodnota mimo rozsah (např. 0 ppm hned po startu SCD41): jen příznak,
+        // do 10min průměru ani do 15min trendu se nezapočítá.
         error_latch_ |= LET_E_OUT_OF_RANGE;
+        xSemaphoreGive(mutex_);
+        return;
     }
 
     recent_[recent_head_] = {now_s, reading.co2_ppm};
@@ -104,7 +112,8 @@ void SensorHistory::advance_slots_locked(uint32_t now_s)
 
 int16_t SensorHistory::compute_delta_15m_locked(uint32_t now_s) const
 {
-    if (!has_valid_ || (now_s - last_valid_s_) > 60u || now_s < 780u || recent_count_ == 0) {
+    if (!has_valid_ || (now_s - last_valid_s_) > 60u || now_s < 780u || recent_count_ == 0 ||
+        (error_latch_ & LET_E_OUT_OF_RANGE) != 0) {
         return 0;
     }
 

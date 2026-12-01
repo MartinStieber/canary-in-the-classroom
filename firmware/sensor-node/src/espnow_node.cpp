@@ -21,7 +21,7 @@ uint32_t uptime_sec()
 
 EspNowNode *EspNowNode::instance_ = nullptr;
 
-uint8_t EspNowNode::resolve_node_id(const uint8_t sta_mac[6], uint8_t fallback)
+uint8_t EspNowNode::resolve_node_id(const uint8_t sta_mac[6])
 {
     static constexpr uint8_t kNodeMacs[3][6] = {
         NODE_1_MAC,
@@ -34,10 +34,18 @@ uint8_t EspNowNode::resolve_node_id(const uint8_t sta_mac[6], uint8_t fallback)
             return static_cast<uint8_t>(i + 1);
         }
     }
-    return fallback;
+    return 0;
 }
 
-esp_err_t EspNowNode::init(SensorHistory *history, uint8_t fallback_node_id)
+bool EspNowNode::same_request(const let_req_t &a, const let_req_t &b)
+{
+    return a.hdr.req_id == b.hdr.req_id &&
+           a.flags == b.flags &&
+           a.known_boot_id == b.known_boot_id &&
+           a.have_seq == b.have_seq;
+}
+
+esp_err_t EspNowNode::init(SensorHistory *history)
 {
     if (history == nullptr) {
         return ESP_ERR_INVALID_ARG;
@@ -99,11 +107,18 @@ esp_err_t EspNowNode::init(SensorHistory *history, uint8_t fallback_node_id)
 
     uint8_t sta_mac[6] = {};
     ESP_ERROR_CHECK(esp_wifi_get_mac(WIFI_IF_STA, sta_mac));
-    node_id_ = resolve_node_id(sta_mac, fallback_node_id);
+    node_id_ = resolve_node_id(sta_mac);
 
-    ESP_LOGI(TAG, "STA MAC %02X:%02X:%02X:%02X:%02X:%02X -> node_id=%u (channel=%d)",
-             sta_mac[0], sta_mac[1], sta_mac[2], sta_mac[3], sta_mac[4], sta_mac[5],
-             node_id_, CHANNEL);
+    if (node_id_ == 0) {
+        // Neznámá deska by se jinak tvářila jako jiný uzel a odpovědi by se pletly.
+        ESP_LOGE(TAG, "STA MAC %02X:%02X:%02X:%02X:%02X:%02X is not in let_proto.hpp "
+                      "(NODE_1_MAC..NODE_3_MAC): node will NOT answer the panel",
+                 sta_mac[0], sta_mac[1], sta_mac[2], sta_mac[3], sta_mac[4], sta_mac[5]);
+    } else {
+        ESP_LOGI(TAG, "STA MAC %02X:%02X:%02X:%02X:%02X:%02X -> node_id=%u (channel=%d)",
+                 sta_mac[0], sta_mac[1], sta_mac[2], sta_mac[3], sta_mac[4], sta_mac[5],
+                 node_id_, CHANNEL);
+    }
 
     err = esp_now_init();
     if (err != ESP_OK) {
@@ -136,7 +151,7 @@ esp_err_t EspNowNode::init(SensorHistory *history, uint8_t fallback_node_id)
 
 void EspNowNode::on_recv_cb(const esp_now_recv_info_t *info, const uint8_t *data, int len)
 {
-    if (instance_ == nullptr || info == nullptr || data == nullptr) {
+    if (instance_ == nullptr || info == nullptr || data == nullptr || instance_->node_id_ == 0) {
         return;
     }
     if (len != static_cast<int>(sizeof(let_req_t))) {
@@ -172,6 +187,7 @@ void EspNowNode::on_send_cb(const uint8_t *mac_addr, esp_now_send_status_t statu
 #endif
     if (instance_ != nullptr && instance_->tx_done_sem_ != nullptr) {
         instance_->last_tx_ok_ = (status == ESP_NOW_SEND_SUCCESS);
+        instance_->tx_done_count_ = instance_->tx_done_count_ + 1u;
         xSemaphoreGive(instance_->tx_done_sem_);
     }
 }
@@ -181,18 +197,38 @@ void EspNowNode::responder_task_entry(void *arg)
     static_cast<EspNowNode *>(arg)->responder_loop();
 }
 
+bool EspNowNode::wait_tx_done(uint32_t target, uint32_t timeout_ms)
+{
+    const TickType_t start = xTaskGetTickCount();
+    const TickType_t limit = pdMS_TO_TICKS(timeout_ms);
+    while (static_cast<int32_t>(tx_done_count_ - target) < 0) {
+        const TickType_t elapsed = xTaskGetTickCount() - start;
+        if (elapsed >= limit || xSemaphoreTake(tx_done_sem_, limit - elapsed) != pdTRUE) {
+            // Callback mohl přijít těsně před vypršením
+            return static_cast<int32_t>(tx_done_count_ - target) >= 0;
+        }
+    }
+    return true;
+}
+
 bool EspNowNode::send_and_wait(const void *payload, size_t len)
 {
+    // Callback předchozího odeslání ještě nepřišel: chvíli na něj počkat, jinak ho
+    // odepsat, aby se jeho pozdní příchod nepočítal jako potvrzení tohoto odeslání.
+    if (tx_done_count_ != tx_sent_count_ && !wait_tx_done(tx_sent_count_, TX_WAIT_MS)) {
+        ESP_LOGW(TAG, "previous esp_now_send callback lost");
+        tx_sent_count_ = tx_done_count_;
+    }
     (void)xSemaphoreTake(tx_done_sem_, 0);
-    last_tx_ok_ = false;
 
     const esp_err_t err = esp_now_send(panel_mac_, static_cast<const uint8_t *>(payload), len);
     if (err != ESP_OK) {
         ESP_LOGW(TAG, "esp_now_send failed: %s", esp_err_to_name(err));
         return false;
     }
+    const uint32_t my_tx = ++tx_sent_count_;
 
-    if (xSemaphoreTake(tx_done_sem_, pdMS_TO_TICKS(TX_WAIT_MS)) != pdTRUE) {
+    if (!wait_tx_done(my_tx, TX_WAIT_MS)) {
         ESP_LOGW(TAG, "esp_now_send callback timeout");
         return false;
     }
@@ -207,9 +243,10 @@ void EspNowNode::responder_loop()
             continue;
         }
 
-        const bool is_retry = has_cached_reply_ && (req.hdr.req_id == cached_resp_.hdr.req_id);
+        const bool is_retry = has_cached_reply_ && same_request(req, cached_req_);
         if (!is_retry) {
             history_->build_reply(node_id_, req, uptime_sec(), cached_resp_, cached_hist_);
+            cached_req_ = req;
             has_cached_reply_ = true;
         }
 

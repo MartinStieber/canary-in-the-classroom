@@ -57,6 +57,23 @@ esp_err_t Scd41::stop_periodic_measurement()
     return err;
 }
 
+esp_err_t Scd41::restart_measurement(bool reset_bus)
+{
+    if (reset_bus) {
+        // Uvolní sběrnici, kterou čidlo drží (SDA v nule po výpadku napájení).
+        const esp_err_t err = i2c_master_bus_reset(bus_handle_);
+        if (err != ESP_OK) {
+            ESP_LOGW("scd41", "I2C bus reset failed: %s", esp_err_to_name(err));
+        }
+    }
+    // Stop může selhat, když čidlo už stojí (idle) nebo neodpovídá. Datasheet
+    // chce po stopu 500 ms, stop_periodic_measurement() čeká jen při úspěchu.
+    if (stop_periodic_measurement() != ESP_OK) {
+        vTaskDelay(pdMS_TO_TICKS(500));
+    }
+    return start_periodic_measurement();
+}
+
 Scd41::ReadStatus Scd41::read_measurement(scd41_reading_t &out)
 {
     uint16_t ready_word = 0;

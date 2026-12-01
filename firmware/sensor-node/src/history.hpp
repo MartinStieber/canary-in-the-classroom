@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include "esp_err.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "let_proto.hpp"
@@ -8,7 +9,8 @@
 
 class SensorHistory {
 public:
-    void init();
+    // Vrací ESP_ERR_NO_MEM, když se nepodaří vytvořit mutex.
+    esp_err_t init();
 
     uint32_t boot_id() const { return boot_id_; }
     uint32_t hist_last_seq() const;
