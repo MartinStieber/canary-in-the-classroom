@@ -197,6 +197,10 @@ const char *skipString(const char *p, const char *end)
     {
         if (*p == '\\')
         {
+            if (p + 1 >= end)
+            {
+                return nullptr; // '\' na posledním bajtu: řetězec není ukončený
+            }
             p++; // escapovaný znak přeskočit (u \uXXXX stačí, hex číslice nejsou '"')
             continue;
         }

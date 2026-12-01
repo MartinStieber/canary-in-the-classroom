@@ -75,6 +75,7 @@ public:
     static constexpr uint32_t WIFI_CONNECT_TIMEOUT_MS = 10000; // připojení k AP a DHCP
     static constexpr int HTTP_TIMEOUT_MS = 10000;              // každá síťová operace HTTP
     static constexpr uint32_t HARD_TIMEOUT_MS = 60000;         // pojistka na celé nahrání
+    static constexpr uint32_t CANCEL_TIMEOUT_MS = 15000;       // po zrušení čekat na úklid pomocného tasku
 
 private:
     static constexpr const char *TAG = "CloudUploader";
@@ -110,6 +111,7 @@ private:
 
     uint32_t serverUnix = 0;
     bool busy = false; // pomocný task ještě běží (jen po vypršení HARD_TIMEOUT_MS)
+    volatile bool cancelRequested = false; // po HARD_TIMEOUT_MS: pomocný task už nemá zapínat Wi-Fi ani posílat
 
     SemaphoreHandle_t done = nullptr;
     StaticSemaphore_t doneBuffer{};

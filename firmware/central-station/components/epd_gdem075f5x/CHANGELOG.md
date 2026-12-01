@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.1 – 2026-12-01
+
+- After a BUSY timeout in `epd_show()` / `epd_show_color()` the power-off before deep sleep
+  waits at most 2 s instead of the full BUSY timeout again, so a stuck panel (bad cable)
+  blocks for ~60 s instead of ~120 s.
+
 ## 1.1.0 – 2026-11-26
 
 - Fonts are rasterized with FreeType's light auto-hinter (vertical snapping only) and then

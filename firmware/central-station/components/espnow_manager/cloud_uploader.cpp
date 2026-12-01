@@ -183,6 +183,7 @@ CloudUploader::Result CloudUploader::upload(const EspNowManager::recv_data &rx, 
     }
 
     busy = true;
+    cancelRequested = false;
     taskError = ESP_FAIL;
     responseLength = 0;
 
@@ -195,8 +196,23 @@ CloudUploader::Result CloudUploader::upload(const EspNowManager::recv_data &rx, 
 
     if (xSemaphoreTake(done, pdMS_TO_TICKS(HARD_TIMEOUT_MS)) != pdTRUE)
     {
-        // Task necháváme doběhnout (data jsou statická), panel stejně brzy usne
-        ESP_LOGE(TAG, "Upload did not finish in %" PRIu32 " ms", HARD_TIMEOUT_MS);
+        // Zrušit: Wi-Fi vypnout odsud, rozběhnuté síťové operace pomocného tasku
+        // pak rychle selžou a task uklidí. Jinak by Wi-Fi běžela souběžně
+        // s následujícím překreslením displeje (špička odběru).
+        ESP_LOGE(TAG, "Upload did not finish in %" PRIu32 " ms, cancelling", HARD_TIMEOUT_MS);
+        cancelRequested = true;
+        s_stopReconnecting = true;
+        esp_wifi_disconnect();
+        esp_wifi_stop();
+        if (xSemaphoreTake(done, pdMS_TO_TICKS(CANCEL_TIMEOUT_MS)) == pdTRUE)
+        {
+            busy = false;
+        }
+        else
+        {
+            // Task necháváme doběhnout (data jsou statická), panel stejně brzy usne
+            ESP_LOGE(TAG, "Upload task still running after cancel");
+        }
         return Result::Retry;
     }
 
@@ -222,6 +238,14 @@ CloudUploader::Result CloudUploader::upload(const EspNowManager::recv_data &rx, 
     {
         ESP_LOGW(TAG, "Server says payload is too large (HTTP %d)", httpStatus);
         return Result::TooLarge;
+    }
+
+    if ((httpStatus >= 300 && httpStatus < 400) || httpStatus == 404 || httpStatus == 405)
+    {
+        // Redirect je vypnutý; 3xx/404/405 skoro jistě znamená špatnou adresu, ne výpadek sítě
+        ESP_LOGE(TAG, "Upload failed: HTTP %d, check CLOUD_URL in secrets.h (%s)", httpStatus,
+                 CLOUD_URL);
+        return Result::Retry;
     }
 
     if (httpStatus != CLOUD_HTTP_OK)
@@ -368,6 +392,10 @@ esp_err_t CloudUploader::transfer()
         cfg.sta.pmf_cfg.required = false;
         err = esp_wifi_set_config(WIFI_IF_STA, &cfg);
     }
+    if (err == ESP_OK && cancelRequested)
+    {
+        err = ESP_ERR_TIMEOUT;
+    }
     if (err == ESP_OK)
     {
         err = esp_wifi_start();
@@ -387,6 +415,10 @@ esp_err_t CloudUploader::transfer()
                      CLOUD_WIFI_SSID, WIFI_CONNECT_TIMEOUT_MS);
             err = ESP_ERR_TIMEOUT;
         }
+    }
+    if (err == ESP_OK && cancelRequested)
+    {
+        err = ESP_ERR_TIMEOUT;
     }
     if (err == ESP_OK)
     {
@@ -449,7 +481,8 @@ esp_err_t CloudUploader::post()
     esp_http_client_set_header(client, "Content-Type", CLOUD_CONTENT_TYPE);
     esp_http_client_set_header(client, CLOUD_AUTH_HEADER, CLOUD_AUTH_PREFIX CLOUD_TOKEN);
 
-    esp_err_t err = esp_http_client_open(client, static_cast<int>(jsonLength));
+    esp_err_t err = cancelRequested ? ESP_ERR_TIMEOUT
+                                    : esp_http_client_open(client, static_cast<int>(jsonLength));
 
     // Zápis těla (může se rozdělit do více volání)
     size_t written = 0;
@@ -465,6 +498,10 @@ esp_err_t CloudUploader::post()
         written += static_cast<size_t>(n);
     }
 
+    if (err == ESP_OK && cancelRequested)
+    {
+        err = ESP_ERR_TIMEOUT;
+    }
     if (err == ESP_OK && esp_http_client_fetch_headers(client) < 0)
     {
         err = ESP_FAIL;

@@ -344,6 +344,7 @@ esp_err_t EspNowManager::sync(recv_data &data, const uint8_t flags)
                     data.co2_delta_15m[idx] = resp.co2_delta_15m;
                     data.err_flags[idx] = resp.err_flags;
                     data.age_s[idx] = resp.age_s;
+                    data.hist_last_seq[idx] = resp.hist_last_seq;
                     data.boot_id[idx] = resp.boot_id;
                     data.RSSI[idx] = packet.rssi;
 

@@ -53,10 +53,18 @@ esp_err_t epd_send(uint8_t cmd, const uint8_t *params, size_t len)
         if (_e != ESP_OK) return _e;                                \
     } while (0)
 
-/* BUSY: 0 = busy, 1 = idle */
-static esp_err_t wait_idle(uint32_t *elapsed_ms)
+/* After a BUSY timeout the panel is most likely stuck (bad cable, no power);
+   the power-off before deep sleep then waits only this long, not the full timeout. */
+#define STUCK_SLEEP_TIMEOUT_MS   2000
+
+static uint32_t busy_timeout_ms(void)
 {
-    uint32_t timeout = s_cfg.busy_timeout_ms ? s_cfg.busy_timeout_ms : DEFAULT_BUSY_TIMEOUT_MS;
+    return s_cfg.busy_timeout_ms ? s_cfg.busy_timeout_ms : DEFAULT_BUSY_TIMEOUT_MS;
+}
+
+/* BUSY: 0 = busy, 1 = idle */
+static esp_err_t wait_idle_for(uint32_t timeout, uint32_t *elapsed_ms)
+{
     int64_t start = esp_timer_get_time();
     while (gpio_get_level(s_cfg.busy) == 0) {
         vTaskDelay(pdMS_TO_TICKS(10));
@@ -67,6 +75,11 @@ static esp_err_t wait_idle(uint32_t *elapsed_ms)
     }
     if (elapsed_ms) *elapsed_ms = (uint32_t)((esp_timer_get_time() - start) / 1000);
     return ESP_OK;
+}
+
+static esp_err_t wait_idle(uint32_t *elapsed_ms)
+{
+    return wait_idle_for(busy_timeout_ms(), elapsed_ms);
 }
 
 /* ------------------------------------------------------------------ lifecycle */
@@ -230,12 +243,23 @@ esp_err_t epd_refresh(void)
     return err;
 }
 
-esp_err_t epd_panel_sleep(void)
+static esp_err_t panel_sleep(uint32_t timeout_ms)
 {
     SEND(0x02, 0x00);                         /* power off */
-    esp_err_t err = wait_idle(NULL);
+    esp_err_t err = wait_idle_for(timeout_ms, NULL);
     esp_err_t err2 = epd_send(0x07, (const uint8_t[]){ 0xA5 }, 1);   /* deep sleep */
     return err != ESP_OK ? err : err2;
+}
+
+esp_err_t epd_panel_sleep(void)
+{
+    return panel_sleep(busy_timeout_ms());
+}
+
+/* Sleep after a show: a short wait when BUSY already timed out (stuck panel). */
+static void sleep_after(esp_err_t err)
+{
+    panel_sleep(err == ESP_ERR_TIMEOUT ? STUCK_SLEEP_TIMEOUT_MS : busy_timeout_ms());
 }
 
 /* ------------------------------------------------------------------ high level */
@@ -245,7 +269,7 @@ esp_err_t epd_show(const uint8_t *fb)
     esp_err_t err = epd_panel_init();
     if (err == ESP_OK) err = epd_write_frame(fb);
     if (err == ESP_OK) err = epd_refresh();
-    epd_panel_sleep();        /* always - the vendor warns that skipping it shortens panel life */
+    sleep_after(err);         /* always - the vendor warns that skipping it shortens panel life */
     return err;
 }
 
@@ -254,7 +278,7 @@ esp_err_t epd_show_color(epd_color_t color)
     esp_err_t err = epd_panel_init();
     if (err == ESP_OK) err = write_color(color);
     if (err == ESP_OK) err = epd_refresh();
-    epd_panel_sleep();
+    sleep_after(err);
     return err;
 }
 

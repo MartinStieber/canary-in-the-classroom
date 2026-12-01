@@ -15,6 +15,7 @@
 // CloudUploader taky. Systémový čas běží v RTC i během spánku.
 // Protokol: ../../common/let_proto.hpp.
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdlib>
 #include <ctime>
@@ -68,10 +69,15 @@ constexpr char kTimeZone[] = "CET-1CEST,M3.5.0,M10.5.0/3";
 
 /**
  * Příznaky z RESP.err_flags, při kterých se měření nedá zobrazit.
- * LET_E_STALE a LET_I_HIST_PARTIAL hodnoty nezneplatňují.
+ * LET_E_STALE (poslední platné měření je starší než 60 s, čidlo přestalo
+ * měřit) taky: jinak by displej ukazoval zamrzlou hodnotu jako platnou.
+ * Webový dashboard ho bere stejně. LET_I_HIST_PARTIAL je jen informativní.
  */
 constexpr uint16_t kFatalSensorFlags =
-    LET_E_SENSOR_NO_RESP | LET_E_CRC | LET_E_NOT_READY | LET_E_OUT_OF_RANGE;
+    LET_E_SENSOR_NO_RESP | LET_E_CRC | LET_E_NOT_READY | LET_E_OUT_OF_RANGE | LET_E_STALE;
+
+/** Měření starší než tohle [s] se nezobrazí, i kdyby uzel nenastavil LET_E_STALE. */
+constexpr uint16_t kMaxMeasurementAgeS = 120;
 
 // Baterie. Ověřeno podle schématu ESPink v3.6 (LaskaKit/ESPink, HW/ESPink_v3_6.pdf):
 // V_BATT -> R20 1M -> IO9_ADC -> R21 1M3 -> GND, na IO9 je C24 100 nF.
@@ -81,6 +87,10 @@ constexpr adc_unit_t kBatteryAdcUnit = ADC_UNIT_1;            // ADC1: funguje i
 constexpr adc_channel_t kBatteryAdcChannel = ADC_CHANNEL_8;   // GPIO9 na ESP32-S3
 constexpr float kBatteryDividerRatio = 1.7693877551f;         // napětí baterie / napětí na pinu
 constexpr int kBatterySamples = 16;                           // počet vzorků pro průměr (potlačí šum)
+// Hrubý převod bez kalibrace z eFuse: 12bitový ADC ESP32-S3 s útlumem 12 dB
+// měří zhruba 0 až 3,1 V. Jen záloha, když kalibrace selže.
+constexpr int kAdcMaxRaw = 4095;
+constexpr int kUncalibratedFullScaleMv = 3100;
 
 /** Pod tímto napětím [V] se místo dashboardu zobrazí výzva k nabití. */
 constexpr float kBatteryCriticalV = 3.40f;
@@ -164,15 +174,29 @@ bool readBatteryVoltage(float &voltageV)
 
     int sumMv = 0;
     int samples = 0;
+    bool calibrated = false;
     err = adc_oneshot_config_channel(unit, kBatteryAdcChannel, &chanCfg);
-    if (err == ESP_OK) err = adc_cali_create_scheme_curve_fitting(&caliCfg, &cali); // kanál nastaven -> vytvořit kalibraci
+    if (err == ESP_OK) { // kanál nastaven -> vytvořit kalibraci
+        const esp_err_t caliErr = adc_cali_create_scheme_curve_fitting(&caliCfg, &cali);
+        calibrated = caliErr == ESP_OK;
+        if (!calibrated) { // bez kalibrace (např. chybí v eFuse) aspoň hrubý převod, jinak by nefungovala ochrana baterie
+            ESP_LOGW(TAG, "kalibrace ADC: %s, měřím bez kalibrace (přesnost asi ±10 %%)",
+                     esp_err_to_name(caliErr));
+            cali = nullptr;
+        }
+    }
     if (err == ESP_OK) { // vše připraveno -> naměřit několik vzorků a sečíst je
         for (int i = 0; i < kBatterySamples; i++) {
             int mv = 0;
-            if (adc_oneshot_get_calibrated_result(unit, cali, kBatteryAdcChannel, &mv) == ESP_OK) { // vadný vzorek přeskočit
-                sumMv += mv;
-                samples++;
+            if (calibrated) {
+                if (adc_oneshot_get_calibrated_result(unit, cali, kBatteryAdcChannel, &mv) != ESP_OK) continue; // vadný vzorek přeskočit
+            } else {
+                int raw = 0;
+                if (adc_oneshot_read(unit, kBatteryAdcChannel, &raw) != ESP_OK) continue;
+                mv = raw * kUncalibratedFullScaleMv / kAdcMaxRaw;
             }
+            sumMv += mv;
+            samples++;
         }
     }
 
@@ -245,6 +269,37 @@ bool syncNodes(EspNowManager &espnow, EspNowManager::recv_data &rx)
     return true;
 }
 
+/**
+ * Historie pro graf učebny, jejíž uzel odpověděl. Poslední slot grafu je
+ * vždy "teď" (hist_last_seq uzlu). Když nová historie nedorazila celá,
+ * chybějící nejnovější sloty se doplní nulami (v grafu mezera), aby starší
+ * data nebyla posunutá.
+ */
+void setRoomHistory(dash::Room &room, const EspNowManager::recv_data &rx, size_t i)
+{
+    const EspNowManager::history_data &hist = rx.history[i];
+    if (rx.history_valid[i]) {
+        room.setHistory(hist.co2_avg, hist.count);
+        return;
+    }
+
+    ESP_LOGW(TAG, "uzel %u: historie není aktuální", static_cast<unsigned>(i + 1));
+    // Historie v cache patří ke stejnému boot_id (při restartu uzlu se maže),
+    // takže seq jdou porovnat.
+    const uint32_t lastHave = hist.count ? hist.first_seq + hist.count - 1u : 0;
+    if (hist.count == 0 || rx.hist_last_seq[i] < lastHave ||
+        rx.hist_last_seq[i] - lastHave >= LET_HIST_SLOTS) {
+        room.setHistory(nullptr, 0); // nedá se zarovnat, radši nic než posunutý graf
+        return;
+    }
+
+    static uint16_t padded[2 * LET_HIST_SLOTS]; // static: hlavní task má malý zásobník
+    const size_t missing = rx.hist_last_seq[i] - lastHave;
+    std::copy_n(hist.co2_avg, hist.count, padded);
+    std::fill_n(padded + hist.count, missing, uint16_t{0});
+    room.setHistory(padded, hist.count + missing); // setHistory si vezme posledních 144
+}
+
 /** Přepíše výsledek sync() do dat dashboardu a aktualizuje počítadla. */
 void applySync(dash::DashboardData &data, const EspNowManager::recv_data &rx, bool synced)
 {
@@ -270,17 +325,12 @@ void applySync(dash::DashboardData &data, const EspNowManager::recv_data &rx, bo
         s_exchangesOk++;
         if (now != 0) s_lastSeenUnix[i] = now; // bez hodin ponechat poslední známý čas
 
-        // Uzel odpověděl. Když nedorazila celá nová historie, zobrazí se
-        // poslední známá (chybí v ní jen nejnovější sloty).
-        const EspNowManager::history_data &hist = rx.history[i];
-        room.setHistory(hist.co2_avg, hist.count);
-        if (!rx.history_valid[i]) { // historie se v tomto cyklu nepotvrdila (neúplná nebo nenavazuje)
-            ESP_LOGW(TAG, "uzel %u: historie není aktuální", static_cast<unsigned>(i + 1));
-        }
+        setRoomHistory(room, rx, i);
 
-        if (rx.err_flags[i] & kFatalSensorFlags) { // uzel hlásí chybu, kvůli které měření nedává smysl
-            ESP_LOGW(TAG, "uzel %u: chyba čidla, err_flags 0x%04x",
-                     static_cast<unsigned>(i + 1), rx.err_flags[i]);
+        if ((rx.err_flags[i] & kFatalSensorFlags) || rx.age_s[i] > kMaxMeasurementAgeS) { // měření nedává smysl
+            ESP_LOGW(TAG, "uzel %u: chyba čidla, err_flags 0x%04x, stáří %u s",
+                     static_cast<unsigned>(i + 1), rx.err_flags[i],
+                     static_cast<unsigned>(rx.age_s[i]));
             room.setSensorError(rx.RSSI[i]); // dlaždice "chyba čidla", signál se ale zobrazí
             continue;
         }
