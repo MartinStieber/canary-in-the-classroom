@@ -72,6 +72,20 @@ public:
     /** Server čas z posledního úspěšného nahrání, 0 = žádný. */
     uint32_t lastServerUnix() const { return serverUnix; }
 
+    /**
+     * true = server má celou historii předchozího běhu uzlu (index node_id - 1,
+     * recv_data::prev_history) a panel ji může zahodit (EspNowManager::dropPrevious).
+     * Platí po posledním upload().
+     */
+    bool previousConfirmed(size_t idx) const { return idx < EspNowManager::NODE_COUNT && prevConfirmed[idx]; }
+
+    /**
+     * true = poslední upload() místo historie některého uzlu poslal jeho
+     * předchozí běh, takže aktuální historie čeká na další nahrání
+     * (stačí hned v příštím cyklu).
+     */
+    bool morePending() const { return pending; }
+
     static constexpr uint32_t WIFI_CONNECT_TIMEOUT_MS = 10000; // připojení k AP a DHCP
     static constexpr int HTTP_TIMEOUT_MS = 10000;              // každá síťová operace HTTP
     static constexpr uint32_t HARD_TIMEOUT_MS = 60000;         // pojistka na celé nahrání
@@ -99,6 +113,7 @@ private:
         uint32_t boot_id = 0;
         uint32_t first_seq = 0;
         uint32_t last_seq = 0;
+        bool prev = false; // posílá se historie předchozího běhu ("prev")
     };
 
     // Data předávaná pomocnému tasku
@@ -110,6 +125,8 @@ private:
     esp_err_t taskError = ESP_OK;
 
     uint32_t serverUnix = 0;
+    bool prevConfirmed[EspNowManager::NODE_COUNT]{};
+    bool pending = false;
     bool busy = false; // pomocný task ještě běží (jen po vypršení HARD_TIMEOUT_MS)
     volatile bool cancelRequested = false; // po HARD_TIMEOUT_MS: pomocný task už nemá zapínat Wi-Fi ani posílat
 
@@ -122,6 +139,14 @@ private:
     static void saveMark(uint8_t node_id, const uploaded_mark &mark);
     /** Uloží jazyk, když se liší od uloženého. */
     static void saveLanguage(cloud::Lang lang);
+
+    /**
+     * Doplní do r historii předchozího běhu uzlu i, pokud ji server ještě
+     * nemá celou. Vrací true, když se posílá (pak se aktuální historie uzlu
+     * v této dávce neposílá).
+     */
+    bool addPrevious(cloud::NodeReport &r, const EspNowManager::recv_data &rx, size_t i,
+                     sent_history &sent);
 
     /** Tělo pomocného tasku: Wi-Fi, HTTP, úklid. */
     static void taskMain(void *arg);

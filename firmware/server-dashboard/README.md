@@ -92,7 +92,8 @@ Formát zpráv je v **[`firmware/common/cloud_proto.hpp`](../common/cloud_proto.
 2. Tělo nad 8192 B odmítne s **413** (hlídá `Content-Length` i skutečně přečtené bajty).
 3. Neplatný JSON **400 `bad_json`**, neznámé `v` **400 `bad_version`**, špatné schéma **400 `bad_schema`**. Chybová odpověď navíc nese `detail` s cestou k poli (např. `nodes[0].hist.co2[3]: očekáváno celé číslo 0..65535`). Panel ho ignoruje, při ladění přes curl pomůže.
 4. Tým mimo `ALLOWED_TEAMS` **403 `forbidden`**.
-5. Čas slotů: `ts(seq) = floor10(server_now) − (last_seq − seq) × 600`. Hodnota `0` v historii se ukládá jako `NULL`.
+5. Čas slotů: `ts(seq) = floor10(server_now) − (last_seq − seq) × 600`. Když už je uložený slot stejné řady (`boot_id`) a navázaný čas se od odhadu liší nejvýš o slot, navazuje se na něj (bez duplicit a mezer na hranici dávek). Hodnota `0` v historii se ukládá jako `NULL`.
+   - `"prev"` (historie předchozího běhu uzlu po jeho restartu, viz `cloud_proto.hpp`) se ukládá pod svým `boot_id`. Čas vždy navazuje na už uložené sloty té řady, bez nich `floor10(server_now − age_s)`. `ack` uzlu pak potvrzuje `"prev"`.
 6. Sloty jednoho uzlu jdou **jedním SQL příkazem** (`INSERT OR IGNORE … SELECT … FROM json_each(?)`). D1 povoluje max. 100 parametrů na dotaz, takže 144 hodnot po jedné by se nevešlo. Sloty a stav uzlů se zapíšou v jedné transakci.
 7. Vrátí `ok`, `server_unix`, `ack` (uzly, jejichž historie je uložená nebo už byla), `inserted`, `duplicates`.
 

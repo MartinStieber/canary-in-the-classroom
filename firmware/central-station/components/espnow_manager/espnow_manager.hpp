@@ -64,6 +64,12 @@ public:
         bool valid[NODE_COUNT]{};             // true = uzel odpověděl; jinak hodnoty výše neplatí
         history_data history[NODE_COUNT]{};   // poslední historie, kterou panel zná (i starší)
         bool history_valid[NODE_COUNT]{};     // true = historie byla v tomto sync() potvrzena jako aktuální
+
+        // Historie PŘEDCHOZÍHO běhu uzlu (před jeho restartem), kterou ještě
+        // nepotvrdil server. Platí i pro uzly, které teď neodpověděly.
+        history_data prev_history[NODE_COUNT]{}; // prázdná (count 0) = žádná
+        uint32_t prev_boot_id[NODE_COUNT]{};     // boot_id předchozího běhu; 0 = žádná
+        uint32_t prev_hist_unix[NODE_COUNT]{};   // kdy panel viděl její nejnovější slot (unix); 0 = neví
     };
 
     /**
@@ -103,13 +109,21 @@ public:
      */
     esp_err_t sync(recv_data &data, const uint8_t flags = 0);
 
+    /**
+     * Zahodí uloženou historii předchozího běhu uzlu (recv_data::prev_history),
+     * když patří k boot_id. Volá se, když ji potvrdil server. Zapíše do NVS;
+     * funguje i po end(), Wi-Fi nepotřebuje.
+     */
+    void dropPrevious(uint8_t node_id, uint32_t boot_id);
+
 private:
     static constexpr const char *TAG = "EspNowManager";
     static constexpr UBaseType_t RX_QUEUE_LENGTH = 5;    // RESP + 2x HIST a rezerva na duplikáty
     static constexpr uint32_t PACKET_TIMEOUT_MS = 100;    // čekání na RESP a pak na každou další zprávu
     static constexpr unsigned MAX_ATTEMPTS = 3;           // počet odeslání jednoho REQ
     static constexpr const char *NVS_NAMESPACE = "espnow_mgr";
-    static constexpr uint32_t STATE_VERSION = 1; // zvýšit při změně stored_state
+    static constexpr uint32_t STATE_VERSION = 2; // zvýšit při změně stored_state (1 = bez hist_unix)
+    static constexpr uint32_t PREV_VERSION = 1;  // zvýšit při změně stored_prev
 
     inline static EspNowManager *instance = nullptr; // instance, které patří přijímací callback
     QueueHandle_t rxQueue = nullptr;                 // pakety z callbacku pro sync()
@@ -158,7 +172,14 @@ private:
         uint32_t have_seq = 0;   // poslední slot historie, který panel má
         uint16_t request_id = 0; // poslední request_id, který panel poslal uzlu
         history_data history{};
+        uint32_t hist_unix = 0;   // kdy se historie naposledy rozšířila (unix); 0 = neví (bez hodin)
         bool state_dirty = false; // true = stav se liší od uloženého v NVS
+
+        // Historie předchozího běhu uzlu, dokud ji nepotvrdí server (NVS klíč n<id>_prev)
+        history_data prev{};
+        uint32_t prev_boot_id = 0;
+        uint32_t prev_hist_unix = 0;
+        bool prev_dirty = false;
     };
 
     /**
@@ -175,8 +196,23 @@ private:
         uint16_t count;
         uint8_t mac[6]; // stav patří jen desce s touto MAC
         uint16_t co2_avg[LET_HIST_SLOTS];
+        uint32_t hist_unix; // od verze 2; verze 1 končí před ním (STORED_STATE_V1_SIZE)
     };
-    static_assert(sizeof(stored_state) == 24 + 2 * LET_HIST_SLOTS, "stored_state size");
+    static_assert(sizeof(stored_state) == 28 + 2 * LET_HIST_SLOTS, "stored_state size");
+    static constexpr size_t STORED_STATE_V1_SIZE = 24 + 2 * LET_HIST_SLOTS;
+
+    /** Historie předchozího běhu uzlu v NVS (klíč n<id>_prev). */
+    struct stored_prev
+    {
+        uint32_t version; // PREV_VERSION
+        uint32_t boot_id;
+        uint32_t first_seq;
+        uint32_t hist_unix;
+        uint16_t count;
+        uint8_t mac[6]; // patří jen desce s touto MAC
+        uint16_t co2_avg[LET_HIST_SLOTS];
+    };
+    static_assert(sizeof(stored_prev) == 24 + 2 * LET_HIST_SLOTS, "stored_prev size");
 
     /** Načte uložený stav všech uzlů; neplatný stav ignoruje. */
     void loadState();
@@ -186,6 +222,10 @@ private:
     void saveRequestId(const node &target);
     /** true, pokud jde načtený stav bezpečně použít pro daný uzel. */
     static bool isStateValid(const stored_state &state, size_t size, const node &target);
+    /** true, pokud jde načtenou předchozí historii bezpečně použít pro daný uzel. */
+    static bool isPrevValid(const stored_prev &prev, size_t size, const node &target);
+    /** Uloží (nebo smaže) předchozí historii uzlu; při chybě zůstane prev_dirty. */
+    void savePrevious(node &target);
 
     node nodes[NODE_COUNT] = {
         {1, NODE_1_MAC},

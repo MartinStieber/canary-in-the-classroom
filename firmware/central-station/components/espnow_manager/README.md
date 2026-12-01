@@ -50,6 +50,7 @@ extern "C" void app_main(void)
 | `begin()` | Inicializuje NVS, Wi-Fi (STA, kanál `CHANNEL`), ESP-NOW, přijímací frontu a peery. Poprvé načte stav uzlů z NVS. |
 | `sync(data, flags)` | Postupně se dotáže všech uzlů, naplní `data` a uloží změny do NVS. Blokuje. |
 | `end()` | Zruší ESP-NOW, vypne Wi-Fi, smaže frontu. Volá ho i destruktor. |
+| `dropPrevious(node_id, boot_id)` | Zahodí historii předchozího běhu uzlu (`prev_history`), když ji potvrdil server. Funguje i po `end()`. |
 | `NODE_COUNT` | Počet uzlů (3). |
 
 ### Flags pro `sync()`
@@ -120,7 +121,7 @@ Pro debug zprávy je potřeba zvýšit úroveň logování v konfiguraci projekt
 3. `sync()` čeká nejvýše 100 ms na `RESP` a po každé další zprávě (`HIST`) znovu nejvýše 100 ms. Zprávy mohou přijít v libovolném pořadí.
 4. Kontroluje se MAC, hlavička, `req_id`, délka, obsah a návaznost historie.
 5. Historie se spojí s uloženou a ořízne na 144 slotů. Změní se jen tehdy, když dorazila celá a navazuje.
-6. Když se změní `boot_id` (restart uzlu), uložená historie se smaže.
+6. Když se změní `boot_id` (restart uzlu), uložená historie se přesune do `prev_history` (a do NVS), aby se mohla nahrát na server, a stahuje se nová.
 
 ### Opakování
 
@@ -138,13 +139,14 @@ Aby panel po probuzení nestahoval celou historii znovu, ukládá se do NVS v na
 
 | Klíč | Obsah | Kdy se zapisuje |
 |---|---|---|
-| `n1_state` až `n3_state` | `boot_id`, `have_seq`, historie, MAC uzlu a verze formátu (312 B) | na konci `sync()`, jen když se stav uzlu změnil |
+| `n1_state` až `n3_state` | `boot_id`, `have_seq`, historie, čas posledního rozšíření historie, MAC uzlu a verze formátu (316 B; verze 1 bez času, 312 B, se načte taky) | na konci `sync()`, jen když se stav uzlu změnil |
 | `n1_req` až `n3_req` | `request_id` | před každým odesláním `REQ` |
+| `n1_prev` až `n3_prev` | historie předchozího běhu uzlu (`boot_id`, sloty, kdy ji panel naposledy viděl, MAC), 312 B | po restartu uzlu; smaže se po potvrzení serverem |
 
 - `request_id` se ukládá proto, že na zopakované `req_id` uzel podle specifikace odpoví stejně jako minule.
 - Stav se čte jen při prvním `begin()` objektu. Potom platí kopie v RAM.
 - Uložený stav se ignoruje, když nesedí velikost, verze (`STATE_VERSION`) nebo MAC uzlu, nebo si údaje o historii odporují.
-- Po restartu uzlu (jiný `boot_id`) se jeho historie zahodí a stáhne znovu.
+- Po restartu uzlu (jiný `boot_id`) se jeho historie přesune do `n<id>_prev` a nová se stáhne od začátku. `CloudUploader` starou historii nahraje jako `"prev"` a po potvrzení serverem se smaže (`dropPrevious()`). Kdyby se uzel restartoval znovu dřív, než se nahraje, nahradí ji novější (zaloguje se, kolik slotů se ztratilo).
 - Vymazat stav jde přes `pio run -t erase`, po kterém je potřeba firmware znovu nahrát. Samotnou historii obnoví i `sync()` s `LET_F_FULL_RESYNC`.
 - Opotřebení flash: při probuzení jednou za 10 minut vychází hrubý odhad na desítky let.
 

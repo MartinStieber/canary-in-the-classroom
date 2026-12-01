@@ -3,7 +3,7 @@
 import * as P from "./proto";
 import { canWrite, config, fail, json, nowUnix, readLimited } from "./http";
 import { loadPanelSettings } from "./settings";
-import { validateIngest, type IngestIn } from "./validate";
+import { validateIngest, type HistIn, type IngestIn } from "./validate";
 
 /**
  * Čas konce slotu podle cloud_proto.hpp:
@@ -33,6 +33,17 @@ export function lastSlotTime(now: number, lastSeq: number, anchor: SlotAnchor | 
   if (!anchor || anchor.seq > lastSeq) return estimate;
   const chained = anchor.ts + (lastSeq - anchor.seq) * P.SLOT_S;
   return Math.abs(chained - estimate) <= P.SLOT_S ? chained : estimate;
+}
+
+/**
+ * Čas posledního slotu "prev" (historie předchozího běhu uzlu). Odhad z "teď"
+ * tu neplatí, řada skončila restartem uzlu. Proto vždy navazuje na uložené
+ * sloty stejného boot_id; bez nich "teď" posunuté o age_s (kdy panel
+ * nejnovější slot viděl naposledy), bez age_s aspoň "teď".
+ */
+export function prevLastSlotTime(now: number, lastSeq: number, ageS: number | null, anchor: SlotAnchor | null): number {
+  if (anchor) return anchor.ts + (lastSeq - anchor.seq) * P.SLOT_S;
+  return slotTime(now - (ageS ?? 0), lastSeq, lastSeq);
 }
 
 const LAST_STORED_SLOT = `
@@ -111,26 +122,34 @@ async function store(db: D1Database, data: IngestIn, now: number) {
   const stmts: D1PreparedStatement[] = [];
   const histNodes: { nodeId: string; count: number; ack: Ack }[] = [];
 
-  // Poslední uložené sloty řad, na které dávka navazuje (přes primární klíč, 1 řádek na uzel)
-  const withHist = data.nodes.flatMap((n) => (n.online && n.hist ? [n] : []));
-  const anchors = withHist.length
-    ? await db.batch(withHist.map((n) => db.prepare(LAST_STORED_SLOT).bind(data.team, n.node_id, n.boot_id)))
-    : [];
-  const anchorOf = new Map(withHist.map((n, i) => [n.node_id, (anchors[i]?.results[0] as SlotAnchor | undefined) ?? null]));
+  // Řady k zápisu: historie aktuálního běhu ("hist"), nebo předchozího ("prev").
+  // Validace zaručí, že uzel má nejvýš jednu z nich, takže na uzel je jedno ack.
+  type Series = { nodeId: number; bootId: string; hist: HistIn; prevAgeS: number | null | undefined };
+  const series: Series[] = data.nodes.flatMap((n): Series[] => {
+    if (n.prev) return [{ nodeId: n.node_id, bootId: n.prev.boot_id, hist: n.prev, prevAgeS: n.prev.age_s }];
+    if (n.online && n.hist) return [{ nodeId: n.node_id, bootId: n.boot_id, hist: n.hist, prevAgeS: undefined }];
+    return [];
+  });
 
-  for (const n of data.nodes) {
-    if (n.online && n.hist) {
-      const count = n.hist.co2.length;
-      const lastSeq = n.hist.first_seq + count - 1;
-      stmts.push(
-        db.prepare(INSERT_SAMPLES).bind(
-          data.team, n.node_id, n.boot_id, n.hist.first_seq,
-          lastSlotTime(now, lastSeq, anchorOf.get(n.node_id) ?? null), count - 1, JSON.stringify(n.hist.co2),
-        ),
-      );
-      histNodes.push({ nodeId: String(n.node_id), count, ack: { [P.K_BOOT_ID]: n.boot_id, [P.K_LAST_SEQ]: lastSeq } });
-    }
-  }
+  // Poslední uložené sloty řad, na které dávka navazuje (přes primární klíč, 1 řádek na řadu)
+  const anchors = series.length
+    ? await db.batch(series.map((r) => db.prepare(LAST_STORED_SLOT).bind(data.team, r.nodeId, r.bootId)))
+    : [];
+
+  series.forEach((r, i) => {
+    const anchor = (anchors[i]?.results[0] as SlotAnchor | undefined) ?? null;
+    const count = r.hist.co2.length;
+    const lastSeq = r.hist.first_seq + count - 1;
+    const lastTs = r.prevAgeS === undefined
+      ? lastSlotTime(now, lastSeq, anchor)
+      : prevLastSlotTime(now, lastSeq, r.prevAgeS, anchor);
+    stmts.push(
+      db.prepare(INSERT_SAMPLES).bind(
+        data.team, r.nodeId, r.bootId, r.hist.first_seq, lastTs, count - 1, JSON.stringify(r.hist.co2),
+      ),
+    );
+    histNodes.push({ nodeId: String(r.nodeId), count, ack: { [P.K_BOOT_ID]: r.bootId, [P.K_LAST_SEQ]: lastSeq } });
+  });
 
   for (const n of data.nodes) {
     stmts.push(

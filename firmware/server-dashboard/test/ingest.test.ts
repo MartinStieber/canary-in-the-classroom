@@ -2,7 +2,7 @@ import { env, exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { DAILY_READ_BUDGET } from "../src/budget";
 import { canRead, config } from "../src/http";
-import { lastSlotTime } from "../src/ingest";
+import { lastSlotTime, prevLastSlotTime } from "../src/ingest";
 
 const BASE = "https://canary.test";
 const INGEST = { Authorization: "Bearer test-ingest", "Content-Type": "application/json" };
@@ -121,6 +121,40 @@ describe("POST /v1/ingest", () => {
     expect(lastSlotTime(now, 10, { seq: 11, ts: slot })).toBe(slot);
   });
 
+  it("prev (historie předchozího běhu) se uloží pod svým boot_id a potvrdí v ack", async () => {
+    const p = payload();
+    delete p.nodes[0].hist;
+    p.nodes[0].prev = { boot_id: "9f00aa12", first_seq: 37, age_s: 1800, co2: [810, 0] };
+    const res = await post(p);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as Json;
+    expect(body.ack).toEqual({ "1": { boot_id: "9F00AA12", last_seq: 38 } });
+    const slot = Math.floor((body.server_unix - 1800) / 600) * 600;
+    const rows = await env.DB.prepare("SELECT boot_id, seq, ts, co2 FROM samples ORDER BY seq").all<Json>();
+    expect(rows.results).toEqual([
+      { boot_id: "9F00AA12", seq: 37, ts: slot - 600, co2: 810 },
+      { boot_id: "9F00AA12", seq: 38, ts: slot, co2: null },
+    ]);
+  });
+
+  it("prev navazuje na už uložené sloty stejného boot_id, i u offline uzlu", async () => {
+    await env.DB.prepare("INSERT INTO samples (team, node_id, boot_id, seq, ts, co2) VALUES (1, 2, '9F00AA12', 36, 1790000000, 700)").run();
+    const p = payload();
+    p.nodes[1] = { node_id: 2, online: false, prev: { boot_id: "9F00AA12", first_seq: 37, co2: [710, 720] } };
+    const body = (await (await post(p)).json()) as Json;
+    expect(body.ack["2"]).toEqual({ boot_id: "9F00AA12", last_seq: 38 });
+    const rows = await env.DB.prepare("SELECT seq, ts FROM samples WHERE node_id = 2 ORDER BY seq").all<Json>();
+    expect(rows.results.map((r) => r.ts)).toEqual([1790000000, 1790000600, 1790001200]);
+  });
+
+  it("prev bez age_s a bez uložených slotů = odhad z teď", () => {
+    const now = 1_800_000_000;
+    const slot = Math.floor(now / 600) * 600;
+    expect(prevLastSlotTime(now, 5, null, null)).toBe(slot);
+    expect(prevLastSlotTime(now, 5, 600, null)).toBe(slot - 600);
+    expect(prevLastSlotTime(now, 5, 600, { seq: 3, ts: 1000 })).toBe(2200);
+  });
+
   it("0 v historii se uloží jako NULL (slot bez měření)", async () => {
     const p = payload();
     p.nodes[0].hist.co2 = [800, 0, 820];
@@ -188,6 +222,13 @@ describe("chyby /v1/ingest", () => {
     ["fw se zakázaným znakem", (p: Json) => (p.panel.fw = "a\"b")],
     ["chybí last", (p: Json) => delete p.nodes[0].last],
     ["rssi mimo int8", (p: Json) => (p.nodes[0].rssi = -200)],
+    ["hist i prev zároveň", (p: Json) => (p.nodes[0].prev = { boot_id: "9F00AA12", first_seq: 1, co2: [500] })],
+    ["prev se stejným boot_id", (p: Json) => {
+      delete p.nodes[0].hist;
+      p.nodes[0].prev = { boot_id: "A1B2C3D4", first_seq: 1, co2: [500] };
+    }],
+    ["prev bez boot_id", (p: Json) => (p.nodes[1].prev = { first_seq: 1, co2: [500] })],
+    ["prev age_s záporné", (p: Json) => (p.nodes[1].prev = { boot_id: "9F00AA12", first_seq: 1, age_s: -1, co2: [500] })],
   ])("bad_schema: %s", async (_name, mutate) => {
     const p = payload();
     mutate(p);

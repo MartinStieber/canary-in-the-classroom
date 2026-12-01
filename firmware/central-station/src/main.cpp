@@ -410,8 +410,8 @@ const char *resetReasonName()
  * Nahraje data na server a naplánuje další pokus (s_upload). Volat jen
  * s vypnutou Wi-Fi (po espnow.end()) a nejvýš jednou za cyklus.
  */
-void uploadToCloud(CloudUploader &uploader, const EspNowManager::recv_data &rx, bool synced,
-                   bool batteryKnown, float batteryV)
+void uploadToCloud(CloudUploader &uploader, EspNowManager &espnow, const EspNowManager::recv_data &rx,
+                   bool synced, bool batteryKnown, float batteryV)
 {
     cloud::PanelStatus panel;
     panel.fw = esp_app_get_description()->version;
@@ -426,6 +426,17 @@ void uploadToCloud(CloudUploader &uploader, const EspNowManager::recv_data &rx, 
 
     const CloudUploader::Result result = uploader.upload(rx, synced, panel, s_upload.nodeMask());
     s_upload.onResult(result, kUploadEveryCycles);
+
+    // Historii předchozího běhu uzlu (po jeho restartu), kterou server potvrdil, zahodit z NVS
+    for (size_t i = 0; i < EspNowManager::NODE_COUNT; i++) {
+        if (uploader.previousConfirmed(i)) {
+            espnow.dropPrevious(static_cast<uint8_t>(i + 1), rx.prev_boot_id[i]);
+        }
+    }
+    // Místo aktuální historie šla stará: aktuální poslat hned v příštím cyklu, ne za 6 h
+    if (result == CloudUploader::Result::Ok && uploader.morePending() && s_upload.cyclesLeft > 1) {
+        s_upload.cyclesLeft = 1;
+    }
 
     ESP_LOGI(TAG, "nahrání: %s, další za %u cyklů",
              CloudUploader::resultName(result), static_cast<unsigned>(s_upload.cyclesLeft));
@@ -509,7 +520,7 @@ extern "C" void app_main(void)
     // Bez platných hodin (po zapnutí) nahrát hned: odpověď serveru nastaví
     // čas a displej ho ukáže už v tomto cyklu.
     if (uploadDue && !panel_clock::isValid()) {
-        uploadToCloud(uploader, rx, synced, batteryKnown, batteryV);
+        uploadToCloud(uploader, espnow, rx, synced, batteryKnown, batteryV);
         uploaded = true;
     }
 
@@ -549,7 +560,7 @@ extern "C" void app_main(void)
     //    souběžně s displejem (end() je možné volat znovu v goToSleep()).
     if (uploadDue && !uploaded) {
         dashboard.end();
-        uploadToCloud(uploader, rx, synced, batteryKnown, batteryV);
+        uploadToCloud(uploader, espnow, rx, synced, batteryKnown, batteryV);
     }
 
     // 5. Spánek. Při chybě se nerestartuje (vybíjelo by to baterii),

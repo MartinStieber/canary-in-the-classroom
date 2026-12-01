@@ -54,13 +54,22 @@ struct NodeReport
     uint32_t hist_first_seq = 0;      // seq první hodnoty v hist
     const uint16_t *hist = nullptr;   // 10min průměry; nullptr nebo hist_count 0 = bez "hist"
     uint16_t hist_count = 0;
+
+    // "prev": historie předchozího běhu uzlu (smí být i u online == false,
+    // nesmí být zároveň s hist)
+    uint32_t prev_boot_id = 0;
+    uint32_t prev_first_seq = 0;
+    const uint16_t *prev = nullptr;   // nullptr nebo prev_count 0 = bez "prev"
+    uint16_t prev_count = 0;
+    int64_t prev_age_s = -1;          // < 0 = neznámé, vynechat
 };
 
 /**
  * Sestaví tělo POST /v1/ingest.
  *
  * @return délka JSON bez koncové nuly, nebo 0, když se nevešel do bufferu
- *         (nebo jsou špatné parametry, např. hist_count > kMaxHistory)
+ *         (nebo jsou špatné parametry, např. hist_count > kMaxHistory,
+ *         nebo hist i prev u jednoho uzlu)
  */
 size_t buildIngestJson(char *buf, size_t size, int team, const PanelStatus &panel,
                        const NodeReport *nodes, size_t nodeCount);

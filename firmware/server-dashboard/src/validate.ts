@@ -25,11 +25,18 @@ export interface HistIn {
   co2: number[];
 }
 
+/** Historie předchozího běhu uzlu (jiné boot_id), kterou panel ještě nenahrál. */
+export interface PrevIn extends HistIn {
+  boot_id: string; // normalizované na velká písmena
+  age_s: number | null; // před kolika s panel viděl nejnovější slot; null = neví
+}
+
 export type NodeIn =
-  | { node_id: number; online: false }
+  | { node_id: number; online: false; prev: PrevIn | null }
   | {
       node_id: number;
       online: true;
+      prev: PrevIn | null;
       boot_id: string; // normalizované na velká písmena
       rssi: number;
       err: number;
@@ -54,6 +61,7 @@ class SchemaError extends Error {}
 const UINT32_MAX = 0xffffffff;
 const SAFE_STR = /^[A-Za-z0-9 ._+-]*$/;
 const BOOT_ID = new RegExp(`^[0-9A-Fa-f]{${P.BOOT_ID_HEX_LEN}}$`);
+const MAX_PREV_AGE_S = 400 * 86400;
 
 type Obj = Record<string, unknown>;
 
@@ -103,6 +111,44 @@ function panel(root: Obj): PanelIn {
   };
 }
 
+function bootId(parent: Obj, path: string): string {
+  const boot = parent[P.K_BOOT_ID];
+  if (typeof boot !== "string" || !BOOT_ID.test(boot)) {
+    throw new SchemaError(`${path}${P.K_BOOT_ID}: očekáváno ${P.BOOT_ID_HEX_LEN} hex znaků`);
+  }
+  if (/^0+$/.test(boot)) throw new SchemaError(`${path}${P.K_BOOT_ID}: nesmí být 0`);
+  return boot.toUpperCase();
+}
+
+/** Objekt s first_seq a polem co2 ("hist" i "prev"); null = chybí nebo je prázdný. */
+function series(n: Obj, key: string, path: string): { obj: Obj; hist: HistIn | null } | null {
+  if (n[key] === undefined) return null;
+  const h = obj(n, key, path);
+  const hp = `${path}${key}.`;
+  const first_seq = int(h, P.K_FIRST_SEQ, 1, UINT32_MAX, hp);
+  const arr = h[P.K_CO2];
+  if (!Array.isArray(arr)) throw new SchemaError(`${hp}${P.K_CO2}: očekáváno pole`);
+  if (arr.length > P.HIST_MAX) throw new SchemaError(`${hp}${P.K_CO2}: víc než ${P.HIST_MAX} hodnot`);
+  arr.forEach((v, j) => {
+    if (typeof v !== "number" || !Number.isInteger(v) || v < 0 || v > 0xffff) {
+      throw new SchemaError(`${hp}${P.K_CO2}[${j}]: očekáváno celé číslo 0..65535`);
+    }
+  });
+  if (first_seq + arr.length - 1 > UINT32_MAX) {
+    throw new SchemaError(`${hp}: poslední seq přetéká uint32`);
+  }
+  return { obj: h, hist: arr.length > 0 ? { first_seq, co2: arr as number[] } : null };
+}
+
+function prevOf(n: Obj, path: string): PrevIn | null {
+  const s = series(n, P.K_PREV, path);
+  if (!s) return null;
+  const pp = `${path}${P.K_PREV}.`;
+  const boot_id = bootId(s.obj, pp);
+  const age_s = optInt(s.obj, P.K_AGE_S, 0, MAX_PREV_AGE_S, pp);
+  return s.hist ? { ...s.hist, boot_id, age_s } : null;
+}
+
 function node(n: unknown, i: number): NodeIn {
   const path = `${P.K_NODES}[${i}].`;
   if (!isObj(n)) throw new SchemaError(`${P.K_NODES}[${i}]: očekáván objekt`);
@@ -112,13 +158,10 @@ function node(n: unknown, i: number): NodeIn {
   if (online !== undefined && typeof online !== "boolean") {
     throw new SchemaError(`${path}${P.K_ONLINE}: očekáváno true/false`);
   }
-  if (online === false) return { node_id, online: false };
+  const prev = prevOf(n, path);
+  if (online === false) return { node_id, online: false, prev };
 
-  const boot = n[P.K_BOOT_ID];
-  if (typeof boot !== "string" || !BOOT_ID.test(boot)) {
-    throw new SchemaError(`${path}${P.K_BOOT_ID}: očekáváno ${P.BOOT_ID_HEX_LEN} hex znaků`);
-  }
-  if (/^0+$/.test(boot)) throw new SchemaError(`${path}${P.K_BOOT_ID}: nesmí být 0`);
+  const boot_id = bootId(n, path);
 
   const l = obj(n, P.K_LAST, path);
   const lp = `${path}${P.K_LAST}.`;
@@ -130,33 +173,20 @@ function node(n: unknown, i: number): NodeIn {
     age_s: int(l, P.K_AGE_S, 0, 0xffff, lp),
   };
 
-  let hist: HistIn | null = null;
-  if (n[P.K_HIST] !== undefined) {
-    const h = obj(n, P.K_HIST, path);
-    const hp = `${path}${P.K_HIST}.`;
-    const first_seq = int(h, P.K_FIRST_SEQ, 1, UINT32_MAX, hp);
-    const arr = h[P.K_CO2];
-    if (!Array.isArray(arr)) throw new SchemaError(`${hp}${P.K_CO2}: očekáváno pole`);
-    if (arr.length > P.HIST_MAX) throw new SchemaError(`${hp}${P.K_CO2}: víc než ${P.HIST_MAX} hodnot`);
-    arr.forEach((v, j) => {
-      if (typeof v !== "number" || !Number.isInteger(v) || v < 0 || v > 0xffff) {
-        throw new SchemaError(`${hp}${P.K_CO2}[${j}]: očekáváno celé číslo 0..65535`);
-      }
-    });
-    if (first_seq + arr.length - 1 > UINT32_MAX) {
-      throw new SchemaError(`${hp}: poslední seq přetéká uint32`);
-    }
-    if (arr.length > 0) hist = { first_seq, co2: arr as number[] };
-  }
+  const hist = series(n, P.K_HIST, path)?.hist ?? null;
+  // Jedno ack na uzel: buď historie aktuálního běhu, nebo předchozího.
+  if (hist && prev) throw new SchemaError(`${path}: "${P.K_HIST}" a "${P.K_PREV}" nesmí být zároveň`);
+  if (prev && prev.boot_id === boot_id) throw new SchemaError(`${path}${P.K_PREV}.${P.K_BOOT_ID}: stejné jako aktuální`);
 
   return {
     node_id,
     online: true,
-    boot_id: boot.toUpperCase(),
+    boot_id,
     rssi: int(n, P.K_RSSI, -128, 127, path),
     err: int(n, P.K_ERR, 0, 0xffff, path),
     last,
     hist,
+    prev,
   };
 }
 

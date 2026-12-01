@@ -117,6 +117,42 @@ void writePanel(Writer &w, const PanelStatus &panel)
     w.printf("}");
 }
 
+/** "key": { "first_seq": N, "co2": [...] } bez uzavírací závorky (kvůli "prev"). */
+void writeSeriesOpen(Writer &w, const char *key, uint32_t firstSeq, const uint16_t *values, size_t count)
+{
+    w.key(key);
+    w.printf("{");
+    w.key(CLOUD_K_FIRST_SEQ, false);
+    w.printf("%" PRIu32, firstSeq);
+    w.key(CLOUD_K_CO2);
+    w.printf("[");
+
+    for (size_t i = 0; i < count; i++)
+    {
+        w.printf(i == 0 ? "%u" : ",%u", static_cast<unsigned>(values[i]));
+    }
+
+    w.printf("]");
+}
+
+void writePrev(Writer &w, const NodeReport &node)
+{
+    if (node.prev == nullptr || node.prev_count == 0)
+    {
+        return;
+    }
+
+    writeSeriesOpen(w, CLOUD_K_PREV, node.prev_first_seq, node.prev, node.prev_count);
+    w.key(CLOUD_K_BOOT_ID);
+    w.printf("\"%08" PRIX32 "\"", node.prev_boot_id);
+    if (node.prev_age_s >= 0)
+    {
+        w.key(CLOUD_K_AGE_S);
+        w.printf("%" PRId64, node.prev_age_s);
+    }
+    w.printf("}");
+}
+
 void writeNode(Writer &w, const NodeReport &node)
 {
     w.printf("{");
@@ -126,7 +162,9 @@ void writeNode(Writer &w, const NodeReport &node)
     if (!node.online)
     {
         w.key(CLOUD_K_ONLINE);
-        w.printf("false}");
+        w.printf("false");
+        writePrev(w, node);
+        w.printf("}");
         return;
     }
 
@@ -152,21 +190,11 @@ void writeNode(Writer &w, const NodeReport &node)
 
     if (node.hist != nullptr && node.hist_count > 0)
     {
-        w.key(CLOUD_K_HIST);
-        w.printf("{");
-        w.key(CLOUD_K_FIRST_SEQ, false);
-        w.printf("%" PRIu32, node.hist_first_seq);
-        w.key(CLOUD_K_CO2);
-        w.printf("[");
-
-        for (size_t i = 0; i < node.hist_count; i++)
-        {
-            w.printf(i == 0 ? "%u" : ",%u", static_cast<unsigned>(node.hist[i]));
-        }
-
-        w.printf("]}");
+        writeSeriesOpen(w, CLOUD_K_HIST, node.hist_first_seq, node.hist, node.hist_count);
+        w.printf("}");
     }
 
+    writePrev(w, node);
     w.printf("}");
 }
 
@@ -450,8 +478,11 @@ size_t buildIngestJson(char *buf, size_t size, int team, const PanelStatus &pane
 
     for (size_t i = 0; i < nodeCount; i++)
     {
+        const bool hasHist = nodes[i].hist != nullptr && nodes[i].hist_count > 0;
+        const bool hasPrev = nodes[i].prev != nullptr && nodes[i].prev_count > 0;
         if (nodes[i].node_id < 1 || nodes[i].node_id > kMaxNodes ||
-            nodes[i].hist_count > kMaxHistory)
+            nodes[i].hist_count > kMaxHistory || nodes[i].prev_count > kMaxHistory ||
+            (hasHist && hasPrev) || (hasPrev && nodes[i].prev_boot_id == 0))
         {
             return 0;
         }

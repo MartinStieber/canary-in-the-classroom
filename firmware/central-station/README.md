@@ -197,7 +197,7 @@ Do dávky patří jen uzly, které mají historii potvrzenou (`history_valid`) a
 }
 ```
 
-Panel posune "odesláno do" **jen** pro uzly v `ack` a jen po `ok: true`. Hodnoty se ukládají do NVS (namespace `cloud`, klíče `n1_up` až `n3_up`: `boot_id` + `last_seq`). Při změně `boot_id` (restart uzlu) se odesílá znovu od začátku nové historie.
+Panel posune "odesláno do" **jen** pro uzly v `ack` a jen po `ok: true`. Hodnoty se ukládají do NVS (namespace `cloud`, klíče `n1_up` až `n3_up`: `boot_id` + `last_seq`). Při změně `boot_id` (restart uzlu) se odesílá znovu od začátku nové historie. Historii starého `boot_id`, kterou server ještě nepotvrdil, panel drží v NVS (`espnow_mgr`, `n<id>_prev`) a pošle ji při dalším nahrání jako `"prev"` místo `"hist"` daného uzlu. Po potvrzení ji smaže a aktuální historii pošle hned v příštím cyklu.
 
 **Chyby:**
 

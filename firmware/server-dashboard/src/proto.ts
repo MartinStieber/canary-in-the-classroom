@@ -52,6 +52,7 @@ export const K_D15 = "d15";
 export const K_AGE_S = "age_s";
 export const K_HIST = "hist";
 export const K_FIRST_SEQ = "first_seq";
+export const K_PREV = "prev";
 
 // Klíče JSON: odpověď
 export const K_OK = "ok";

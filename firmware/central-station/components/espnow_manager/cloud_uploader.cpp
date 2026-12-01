@@ -80,6 +80,11 @@ CloudUploader::Result CloudUploader::upload(const EspNowManager::recv_data &rx, 
                                             const cloud::PanelStatus &panel, uint8_t nodeMask)
 {
     httpStatus = 0;
+    pending = false;
+    for (bool &c : prevConfirmed)
+    {
+        c = false;
+    }
 
     if (!configured())
     {
@@ -120,6 +125,15 @@ CloudUploader::Result CloudUploader::upload(const EspNowManager::recv_data &rx, 
         r.node_id = static_cast<uint8_t>(i + 1);
         r.online = synced && rx.valid[i];
 
+        // Historie předchozího běhu uzlu (po jeho restartu) má přednost:
+        // aktuální historie na panelu i uzlu ještě vydrží, ta stará už jen v NVS panelu.
+        const bool sendingPrev = addPrevious(r, rx, i, sent[i]);
+        if (sendingPrev)
+        {
+            slotCount += r.prev_count;
+            pending = true;
+        }
+
         if (!r.online)
         {
             continue;
@@ -137,7 +151,7 @@ CloudUploader::Result CloudUploader::upload(const EspNowManager::recv_data &rx, 
         // Historii posílat jen potvrzenou v tomto cyklu: server bere její
         // poslední slot jako "teď" a podle něj počítá časy slotů
         const EspNowManager::history_data &hist = rx.history[i];
-        if (!rx.history_valid[i] || hist.count == 0 || hist.first_seq == 0)
+        if (sendingPrev || !rx.history_valid[i] || hist.count == 0 || hist.first_seq == 0)
         {
             continue;
         }
@@ -160,7 +174,7 @@ CloudUploader::Result CloudUploader::upload(const EspNowManager::recv_data &rx, 
         r.hist_count = static_cast<uint16_t>(histLast - start + 1);
         slotCount += r.hist_count;
 
-        sent[i] = {true, r.boot_id, start, histLast};
+        sent[i] = {true, r.boot_id, start, histLast, false};
     }
 
     jsonLength = cloud::buildIngestJson(json, sizeof(json), LET_TEAM_ID, panel, reports, reportCount);
@@ -304,6 +318,13 @@ CloudUploader::Result CloudUploader::upload(const EspNowManager::recv_data &rx, 
             continue;
         }
 
+        if (s.prev)
+        {
+            // Předchozí běh je na serveru celý; značku pro aktuální boot_id neměnit
+            prevConfirmed[i] = ack.last_seq == s.last_seq;
+            continue;
+        }
+
         saveMark(static_cast<uint8_t>(i + 1), {ack.boot_id, ack.last_seq});
     }
 
@@ -311,6 +332,50 @@ CloudUploader::Result CloudUploader::upload(const EspNowManager::recv_data &rx, 
              resp.inserted, resp.duplicates);
 
     return Result::Ok;
+}
+
+bool CloudUploader::addPrevious(cloud::NodeReport &r, const EspNowManager::recv_data &rx, size_t i,
+                                sent_history &sent)
+{
+    const EspNowManager::history_data &prev = rx.prev_history[i];
+    const uint32_t bootId = rx.prev_boot_id[i];
+    if (prev.count == 0 || prev.first_seq == 0 || bootId == 0)
+    {
+        return false;
+    }
+
+    const uint32_t last = prev.first_seq + prev.count - 1;
+    uint32_t start = prev.first_seq;
+
+    // Část (nebo všechno) mohl server potvrdit ještě před restartem uzlu
+    const uploaded_mark mark = loadMark(r.node_id);
+    if (mark.boot_id == bootId && mark.last_seq >= prev.first_seq)
+    {
+        if (mark.last_seq >= last)
+        {
+            prevConfirmed[i] = true; // server ji má celou, jen ji zahodit
+            return false;
+        }
+        start = mark.last_seq + 1;
+    }
+
+    r.prev_boot_id = bootId;
+    r.prev_first_seq = start;
+    r.prev = &prev.co2_avg[start - prev.first_seq];
+    r.prev_count = static_cast<uint16_t>(last - start + 1);
+
+    // Kdy panel nejnovější slot naposledy viděl; server podle toho dopočítá čas,
+    // když na tuto řadu nemá na co navázat
+    const uint32_t now = panel_clock::now();
+    if (now != 0 && rx.prev_hist_unix[i] != 0 && now >= rx.prev_hist_unix[i])
+    {
+        r.prev_age_s = now - rx.prev_hist_unix[i];
+    }
+
+    sent = {true, bootId, start, last, true};
+    ESP_LOGI(TAG, "Node %u: uploading %u slots of previous boot %08" PRIX32,
+             static_cast<unsigned>(r.node_id), static_cast<unsigned>(r.prev_count), bootId);
+    return true;
 }
 
 void CloudUploader::taskMain(void *arg)

@@ -26,7 +26,9 @@
  *         "last": { "co2": 1234, "t_x100": 2345, "rh_x100": 4567,
  *                   "d15": 180, "age_s": 3 },
  *         ["hist": { "first_seq": 501, "co2": [1180, 1210, 1254] }] },
- *       { "node_id": 2, "online": false }
+ *       { "node_id": 2, "online": false,
+ *         ["prev": { "boot_id": "9F00AA12", "first_seq": 37, ["age_s": 1800,]
+ *                    "co2": [810, 820] }] }
  *     ]
  *   }
  *
@@ -40,6 +42,15 @@
  *     Nejnovější slot (first_seq + počet - 1) je "teď" pro výpočet času slotu:
  *       ts(seq) = floor(server_now / CLOUD_SLOT_S) * CLOUD_SLOT_S
  *                 - (last_seq - seq) * CLOUD_SLOT_S
+ *   - "prev" = historie PŘEDCHOZÍHO běhu uzlu (jiné boot_id), kterou server
+ *     ještě nepotvrdil. Panel ji pošle po restartu uzlu, aby se neztratily
+ *     sloty, které stáhl, ale nestihl nahrát. Smí být i u "online": false,
+ *     ve stejném uzlu ale nesmí být zároveň "hist" (server vrátí 400).
+ *     "age_s" = před kolika sekundami panel naposledy viděl nejnovější slot
+ *     "prev" (chybí = neví, např. bez hodin). Čas slotů "prev": navazuje na
+ *     už uložené sloty stejného boot_id; když žádné nejsou, jako u "hist",
+ *     jen s "teď" posunutým o "age_s". "ack" uzlu pak potvrzuje "prev"
+ *     (má boot_id z "prev").
  *   - Řetězce ("fw", "reset_reason") jen [A-Za-z0-9 ._+-],
  *     nejvýš CLOUD_STR_MAX_LEN znaků.
  *   - Neznámé klíče server ignoruje.
@@ -120,6 +131,7 @@
 #define CLOUD_K_AGE_S        "age_s"
 #define CLOUD_K_HIST         "hist"
 #define CLOUD_K_FIRST_SEQ    "first_seq"
+#define CLOUD_K_PREV         "prev"           // historie předchozího boot_id (viz výše), nepovinné
 
 // ----------------------------------------------- klíče JSON: odpověď
 
