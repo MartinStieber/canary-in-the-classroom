@@ -179,7 +179,7 @@ Prahy CO₂ jsou v [`dashboard_data.hpp`](include/dashboard_data.hpp), ostatní 
 
 ## Napojení na ESP-NOW
 
-Příklad převodu výstupu `EspNowManager::sync()` z komponenty [`espnow_manager`](../espnow_manager/). Které příznaky (`LET_E_*` z [`let_proto.hpp`](../../../common/let_proto.hpp)) znamenají chybu čidla, rozhoduje aplikace; tohle je jen návrh.
+Zjednodušený příklad převodu výstupu `EspNowManager::sync()` z komponenty [`espnow_manager`](../espnow_manager/). Které příznaky (`LET_E_*` z [`let_proto.hpp`](../../../common/let_proto.hpp)) znamenají chybu čidla, rozhoduje aplikace. Skutečná verze je `applySync()` v [`src/main.cpp`](../../src/main.cpp): bere i `LET_E_STALE` a měření starší než 120 s jako chybu čidla a neúplnou historii zarovná k "teď".
 
 Čas posledního kontaktu si musí pamatovat aplikace, aby přežil deep sleep (`RTC_DATA_ATTR`). Bez synchronizovaných hodin se nevypíše nic.
 
@@ -201,8 +201,8 @@ void applySync(dash::DashboardData &data, const EspNowManager::recv_data &rx)
         lastSeenUnix[i] = now;
 
         const uint16_t fatal = LET_E_SENSOR_NO_RESP | LET_E_CRC |
-                               LET_E_NOT_READY | LET_E_OUT_OF_RANGE;
-        if (rx.err_flags[i] & fatal) {
+                               LET_E_NOT_READY | LET_E_OUT_OF_RANGE | LET_E_STALE;
+        if ((rx.err_flags[i] & fatal) || rx.age_s[i] > 120) {
             room.setSensorError(rx.RSSI[i]);
             continue;
         }
