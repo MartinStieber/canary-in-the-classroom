@@ -83,21 +83,27 @@ function currentRange() {
   return { from: tNow - 7 * DAY, to: tNow };
 }
 
-/** Stav učebny podle posledních dat (stejné kategorie jako e-ink panel). */
+/** Měření starší než tohle [s] se nezobrazí (kMaxMeasurementAgeS v central-station/src/main.cpp). */
+const MAX_MEASUREMENT_AGE_S = 120;
+
+/**
+ * Stav učebny podle posledního nahrání, stejně jako e-ink panel: okamžité
+ * CO2 z odpovědi uzlu (node_status), ne 10min průměr posledního slotu.
+ */
 function roomState(room) {
   const st = room.status;
-  const last = room.last_sample;
-  const up = lastUpload();
   const offline = st && !st.online;
-  const fresh = last && up && up - last.ts < 2 * HOUR;
   const errs = decodeErr(st?.err).filter((e) => e.serious);
-  const co2 = !offline && fresh && !errs.length ? last.co2 : null;
+  const tooOld = st?.age_s != null && st.age_s > MAX_MEASUREMENT_AGE_S;
+  const valid = st && !offline && !errs.length && !tooOld && st.co2 != null;
+  const co2 = valid ? st.co2 : null;
   return {
     co2,
     cat: category(co2),
-    at: fresh && !offline ? last.ts : null,
+    at: valid ? st.received - (st.age_s ?? 0) : null,
     offline,
     errs,
+    tooOld,
     neverSeen: !st,
   };
 }
@@ -336,7 +342,7 @@ function renderRooms() {
     card.querySelector(".room-unit").textContent = t("room.unit");
     card.querySelector(".room-focus").textContent = t("room.focus");
     const pill = card.querySelector(".room-pill");
-    pill.textContent = st.offline ? t("room.offline") : st.errs.length ? t("room.sensorErr") : categoryLabel(st.cat);
+    pill.textContent = st.offline ? t("room.offline") : st.errs.length || st.tooOld ? t("room.sensorErr") : categoryLabel(st.cat);
     countUp(card.querySelector(".room-num"), st.co2);
 
     const s = room.status;
@@ -344,7 +350,8 @@ function renderRooms() {
     trend.replaceChildren();
     if (st.co2 != null && s?.d15 != null) {
       const d = s.d15;
-      const arrow = d > 30 ? "↑" : d < -30 ? "↓" : "→";
+      // Stejné prahy jako e-ink (kTrendSlowPpm, kTrendFastPpm v dashboard_render.cpp).
+      const arrow = d > 150 ? "↑" : d > 40 ? "↗" : d < -150 ? "↓" : d < -40 ? "↘" : "→";
       trend.append(h("span.arrow", arrow), t("room.trend", { d: `${d > 0 ? "+" : ""}${fmtInt(d)}` }));
       trend.title = t("room.trendTitle");
     }
