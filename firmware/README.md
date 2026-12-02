@@ -11,8 +11,8 @@
 
 Lokální vygenerování (ze složky `firmware/`): `doxygen Doxyfile`, výstup je v `firmware/build/html/index.html`.
 
-|node |	(charakteristika) |	(Mac adresa) |
-1	| bez noh | C4:DE:E2:5A:5C:9C |
-2 | nohy | A8:42:E3:81:51:3C |
-3	| | |
+| node |	(charakteristika) |	(Mac adresa) |
+| 1	| bez noh | C4:DE:E2:5A:5C:9C |
+| 2 | nohy | A8:42:E3:81:51:3C |
+| 3	| | |
 
