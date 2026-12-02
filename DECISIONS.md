@@ -8,9 +8,9 @@ Postup: na schůzce projít bod po bodu, do řádku **Rozhodnuto** napsat výsle
 
 | # | Téma | Vlastník | Stav |
 |---|---|---|---|
-| 1 | Jak často překreslovat displej | panel | otevřeno |
-| 2 | Jak často nahrávat na cloud | panel + cloud | navrženo (6 h) |
-| 3 | Zdroj času na panelu | panel + cloud | navrženo (RTC + sync) |
+| 1 | Jak často překreslovat displej | panel | implementováno C, potvrdit |
+| 2 | Jak často nahrávat na cloud | panel + cloud | implementováno (6 h), potvrdit |
+| 3 | Zdroj času na panelu | panel + cloud | implementováno (RTC + sync), potvrdit |
 | 4 | ESP-NOW: kanál a šifrování | panel + uzly + druhý tým | otevřeno |
 | 5 | Přístup do sítě a cloud | panel + cloud | otevřeno |
 | 6 | Chování při nízké baterii | panel | otevřeno |
@@ -20,7 +20,7 @@ Postup: na schůzce projít bod po bodu, do řádku **Rozhodnuto** napsat výsle
 
 ## 1. Jak často překreslovat displej
 
-Displej je ~77 % spotřeby panelu (12 až 20 s na jedno překreslení, jen plné obnovení). Teď se překresluje v každém cyklu (10 min). Zadání připouští překreslovat jen při změně kategorie nebo trendu, ale data nesmí být starší než 30 min a plné překreslení musí být aspoň jednou za 24 h (kvůli ghostingu).
+Displej je ~77 % spotřeby panelu (12 až 20 s na jedno překreslení, jen plné obnovení). V kódu je od 2026-11-29 **varianta C**: každý 3. cyklus (30 min) a dřív při změně kategorie (s hysterezí 50 ppm), jazyka nebo hodin, trend změnu nevyvolá (`kRedrawEveryCycles` v `main.cpp`). Zadání připouští překreslovat jen při změně kategorie nebo trendu, ale data nesmí být starší než 30 min a plné překreslení musí být aspoň jednou za 24 h (kvůli ghostingu).
 
 | Varianta | Odhad výdrže | Pro | Proti |
 |---|---|---|---|
@@ -32,6 +32,7 @@ Displej je ~77 % spotřeby panelu (12 až 20 s na jedno překreslení, jen plné
 Co rozhodnout navíc: jestli se čte "změna kategorie" i pro trend (CO₂ roste/klesá) a jak velký hysterezní rozdíl (aby displej neblikal na hranici 1000 ppm).
 
 **Návrh:** B, s možností přejít na C, pokud měření ukáže, že baterie nestačí.
+**Implementováno:** C (přechod na B = změnit `kRedrawEveryCycles` na 2).
 **Rozhodnuto:** …
 
 ## 2. Jak často nahrávat na cloud
@@ -46,6 +47,7 @@ Uzly drží historii 24 h, takže mezi dvěma úspěšnými nahráními nesmí u
 | každých 12 až 24 h | ~106 dní | nejlevnější | zbývá málo času na opakování, při výpadku sítě hrozí ztráta dat z uzlu |
 
 **Návrh:** 6 h (`kUploadEveryCycles` = 36), ladit podle měření.
+**Implementováno:** 6 h, po chybě opakování za 2, 4, 8 … cyklů, po zapnutí hned.
 **Rozhodnuto:** …
 
 ## 3. Zdroj času na panelu
@@ -59,6 +61,7 @@ Uzly ani panel nemají reálný čas. Server vrací `server_unix` a panel jím s
 | 3: nahrávání každý cyklus kvůli času | vždy čerstvý čas | půlí baterii a přesnost popisků je stejná (omezuje ji zrnitost slotů) |
 
 **Návrh:** varianta 2.
+**Implementováno:** varianta 2 (`panel_clock`).
 **Rozhodnuto:** …
 
 ## 4. ESP-NOW: kanál a šifrování
@@ -99,7 +102,7 @@ Teď se po podpětí (3,40 V) panel dál budí každých 10 min jen kvůli měř
 | delší spánek (např. 1 h) | šetří poslední zbytky | po nabití se panel probudí se zpožděním |
 | zobrazit "vybitá baterie" a neprobouzet se | jednoznačné pro uživatele | bez nabíjení se nedá obnovit, vyžaduje ruční zásah |
 
-Co navíc rozhodnout: jestli při nízké baterii nahrávat (návrh: ne).
+Co navíc rozhodnout: jestli při nízké baterii nahrávat (návrh: ne). V kódu se nahrává jen při baterii aspoň 3,60 V (`kUploadMinBatteryV`).
 
 **Rozhodnuto:** …
 

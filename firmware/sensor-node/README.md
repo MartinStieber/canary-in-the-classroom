@@ -15,9 +15,16 @@ pio run -t upload       # nahrát
 pio device monitor      # sériový monitor
 ```
 
-Framework je ESP-IDF (přes PlatformIO). Aktuálně je to jen blink jako placeholder (LED na GPIO2). Sdílený protokol se includuje přes `src/CMakeLists.txt` (`../../common`).
+Framework je ESP-IDF (přes PlatformIO). Sdílený protokol se includuje přes `src/CMakeLists.txt` (`../../common`).
 
-Typické I2C piny ESP32 DevKit pro SCD41: SDA = GPIO21, SCL = GPIO22.
+| Soubor | Obsah |
+|---|---|
+| `src/main.cpp` | inicializace, smyčka měření, obnova čidla |
+| `src/scd41.*` | ovladač SCD41 (I2C) |
+| `src/history.*` | 15min trend a 24h historie (144 × 10min průměr) |
+| `src/espnow_node.*` | odpovědi panelu přes ESP-NOW (RESP/HIST) |
+
+Piny (LaskaKit ESP32-DEVKit + SCD41 na uSup): SDA = GPIO21, SCL = GPIO22, GPIO2 zapíná napájení 3,3 V konektorů uSup.
 
 ## Zapojení
 

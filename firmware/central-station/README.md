@@ -4,7 +4,7 @@ Firmware zobrazovacího panelu (Martin).
 
 **Hardware:** LaskaKit ESPink v3.6 (ESP32-S3), e-paper 7,5" GDEM075F53 (800×480, černá/bílá/červená/žlutá), Li-Pol 4000 mAh.
 
-**Úkol:** většinu času spí, periodicky se probudí, přes ESP-NOW si vyžádá data od čidlových uzlů, překreslí displej a znovu usne. Protokol viz `../common/let_proto.hpp` a PDF specifikace ve stejné složce.
+**Úkol:** většinu času spí, každých 10 min se probudí, přes ESP-NOW si vyžádá data od čidlových uzlů, když je potřeba překreslí displej, jednou za čas nahraje data na server a znovu usne. Protokol viz `../common/let_proto.hpp` (ESP-NOW) a `../common/cloud_proto.hpp` (HTTP), PDF specifikace je v `../common/`.
 
 ## Struktura
 
@@ -13,9 +13,30 @@ Firmware zobrazovacího panelu (Martin).
 | `src/main.cpp` | Jeden běh `app_main()` = jeden cyklus (viz níže) |
 | `components/epd_gdem075f5x/` | Ovladač displeje a grafika |
 | `components/dashboard_ui/` | Dashboard: co se kreslí a kdy |
-| `components/espnow_manager/` | Komunikace s uzly přes ESP-NOW, stav v NVS |
+| `components/espnow_manager/` | Komunikace s uzly přes ESP-NOW (stav v NVS), nahrávání na server (`CloudUploader`), hodiny panelu |
 
-Cyklus (podle `src/main.cpp`): změřit baterii (při podpětí jen výzva k nabití a spánek) → ESP-NOW `sync()` a vypnout Wi-Fi → vykreslit dashboard → deep sleep na zbytek 10minutové periody.
+## Jak funguje jeden cyklus
+
+Panel se budí každých **10 min** (`kCyclePeriodUs`, jeden slot historie uzlu). Každé probuzení = jeden běh `app_main()` od začátku, co má přežít spánek, je v RTC paměti (`RTC_DATA_ATTR`) nebo v NVS.
+
+1. **Baterie** (ADC na GPIO9, před zapnutím Wi-Fi a displeje). Pod 3,40 V se jednou nakreslí výzva k nabití a panel jde hned spát, bez ESP-NOW a bez nahrávání. Zpět na dashboard až nad 3,60 V (hystereze).
+2. **ESP-NOW `sync()`** se všemi třemi uzly (aktuální měření + chybějící sloty historie), pak se Wi-Fi hned vypne. Děje se **v každém cyklu**.
+3. **Dashboard:** data se přepíšou do `dashboard.data`. Měření s chybovým příznakem (`LET_E_*` včetně `LET_E_STALE`) nebo starší než 120 s se zobrazí jako „chyba čidla“, neodpovídající uzel jako „odpojeno“.
+4. **Překreslit, nebo ne** (`redrawReason()`). Překresluje se, když:
+   - na displeji ještě není dashboard (po zapnutí, po výzvě k nabití, po chybě displeje),
+   - se změnil jazyk (přišel ze serveru),
+   - se poprvé nastavily hodiny (nebo zmizely),
+   - se změnila **kategorie** některé učebny (V POŘÁDKU / VYVĚTRAT / NAD LIMITEM / odpojeno / chyba čidla). Zhoršení platí hned na prahu (1000, 1500 ppm), zlepšení až o 50 ppm níž (950, 1450 ppm), aby displej neblikal kolem prahu. Trend ani samotná hodnota CO₂ překreslení nevyvolá,
+   - od posledního překreslení uběhly **3 cykly (30 min)** (`kRedrawEveryCycles`).
+   
+   Jinak displej zůstane, jak je (e-paper obraz drží bez napájení). Každé překreslení je plné (12 až 20 s, bez ghostingu).
+5. **Nahrání na server**, když je na řadě (`UploadSchedule`): běžně každých 36 cyklů (6 h), po chybě dřív (2, 4, 8 … cyklů), jen při baterii aspoň 3,60 V. Wi-Fi se zapíná až po vypnutí displeje. Výjimka: dokud panel nemá platné hodiny (po zapnutí), nahrává **před** překreslením, aby čas ze serveru ukázal už v tomto cyklu.
+6. **Deep sleep** na zbytek 10minutové periody (délka cyklu se odečte, nejméně 30 s).
+
+Co z toho plyne:
+- Data na displeji jsou nejvýš ~30 min stará (pravidelné překreslení každý 3. cyklus).
+- Změna kategorie se projeví nejpozději v následujícím probuzení, tedy **do 10 min**, ne okamžitě. Mezi probuzeními panel nic neměří ani nepřijímá.
+- Jazyk změněný na webu se k panelu dostane až při dalším nahrání (do 6 h) a na displeji je v cyklu po něm (+10 min).
 
 ## Build (PlatformIO)
 
@@ -34,30 +55,29 @@ Schéma zapojení viz `../../hardware/`.
 
 ---
 
-## Stav a TODO (k 2026-11-28)
+## Stav a TODO (k 2026-12-02)
 
-**Hotovo** (podle kódu v repu, na skutečném panelu s uzly zatím neověřeno): ovladač displeje, dashboard, `EspNowManager` (REQ/RESP/HIST, až 3 pokusy, stav uzlů v NVS), měření baterie s hysterezí a výzvou k nabití, deep sleep s kompenzací délky cyklu.
+**Hotovo** (podle kódu v repu, na skutečném panelu s uzly zatím neověřeno): ovladač displeje, dashboard (cs/en), `EspNowManager` (REQ/RESP/HIST, až 3 pokusy, stav uzlů v NVS, historie předchozího běhu uzlu po jeho restartu), měření baterie s hysterezí, výzvou k nabití a zálohou bez kalibrace ADC, deep sleep s kompenzací délky cyklu, překreslování po 30 min nebo při změně, `CloudUploader` (Wi-Fi + HTTPS, `ack` v NVS, opakování po chybě), hodiny z `server_unix`.
 
-- [ ] **Baterie:** pin (GPIO9) a dělič (poměr 1,769) v `main.cpp` jsou označené jako neověřené. Ověřit podle schématu ESPinku a multimetrem.
+- [x] **Baterie, pin a dělič:** GPIO9 a poměr 1,769 ověřené podle schématu ESPink v3.6 (R20 1 M / R21 1,3 M). Zbývá kontrola multimetrem na skutečné desce.
 - [ ] **MAC adresy:** v `let_proto.hpp` jsou zástupné (`24:6F:28:00:00:0X`). Doplnit skutečné z desek.
-- [ ] **Názvy učeben:** `kRoomNames` v `main.cpp` je zástupné ("Učebna 1" až 3).
-- [ ] **Čas:** nikde se nenastavuje (žádné SNTP), takže `time(nullptr)` vrací rok 1970 a "naposledy viděn" se nevypíše. Rozhodnuto: **hodiny drží RTC, synchronizace ze `server_unix` při každém nahrání** (varianta 2, viz "Čas panelu a čas slotů" a "Energetická bilance").
-- [x] **Strategie překreslování:** displej se překresluje každý 3. cyklus (30 min, `kRedrawEveryCycles` v `main.cpp`) a dřív, když se v cyklu změní kategorie některé učebny (V POŘÁDKU / VYVĚTRAT / NAD LIMITEM, odpojeno, chyba čidla), jazyk nebo se poprvé nastaví hodiny. Zhoršení platí hned na prahu, zlepšení až 50 ppm pod ním (`kCo2HysteresisPpm`), aby displej neblikal kolem prahu. Trend změnu nevyvolá. Každé překreslení je plné, takže pravidlo "aspoň 1× za 24 h" je splněné. Co je na displeji, drží `s_shown` v RTC paměti.
-- [x] **Jazyk displeje (cs/en):** nastavuje se na dashboardu, server ho posílá v odpovědi na ingest (`"lang"`), `CloudUploader` ho uloží do NVS (jen při změně) a `CloudUploader::language()` ho čte. Displej se v novém jazyce překreslí v cyklu po nahrání. Texty jsou v `dashboard_render.cpp` (`kStringsCs`, `kStringsEn`).
-- [ ] **Po podpětí** se panel podle kódu budí dál každých 10 min, jen aby změřil baterii. Zvážit delší spánek.
+- [ ] **Názvy učeben:** `kRoomNames` v `main.cpp` je zástupné ("Učebna 1" až 3). Stejné doplnit do `ROOM_NAMES` na serveru.
+- [x] **Čas:** hodiny drží RTC, srovnají se ze `server_unix` po každém úspěšném nahrání (varianta 2, `panel_clock`). Po zapnutí se nahrává hned v 1. cyklu, ještě před překreslením.
+- [x] **Strategie překreslování:** každý 3. cyklus (30 min) nebo dřív při změně kategorie, jazyka nebo hodin, viz [Jak funguje jeden cyklus](#jak-funguje-jeden-cyklus). Každé překreslení je plné, takže pravidlo "aspoň 1× za 24 h" je splněné. Co je na displeji, drží `s_shown` v RTC paměti.
+- [x] **Jazyk displeje (cs/en):** nastavuje se na webovém dashboardu, server ho posílá v odpovědi na ingest (`"lang"`), `CloudUploader` ho uloží do NVS (jen při změně) a `CloudUploader::language()` ho čte. Texty jsou v `dashboard_render.cpp` (`kStringsCs`, `kStringsEn`).
+- [x] **Zastaralé měření:** `LET_E_STALE` nebo `age_s` > 120 s = "chyba čidla" (stejně jako webový dashboard). Neúplná historie se zarovná k "teď" a chybějící sloty jsou v grafu mezera.
+- [ ] **Po podpětí** se panel podle kódu budí dál každých 10 min, jen aby změřil baterii. Zvážit delší spánek (DECISIONS bod 6).
 - [ ] **ESP-NOW vůči druhému týmu:** kanál (`CHANNEL` = 1) a šifrování (`peerInfo.encrypt = false`) domluvit s druhým týmem.
 - [ ] **Měření odběru** (společně s rolí "Napájení a měření"): proud celé desky ve spánku, energie jednoho překreslení a jednoho nahrání. Odhad je v kapitole "Energetická bilance".
-- [ ] **Integrační test** se skutečnými uzly (k 2026-11-28 je `sensor-node` jen blink).
+- [ ] **Integrační test** se skutečnými uzly (`sensor-node` už má firmware se SCD41 a ESP-NOW).
 - [ ] Zkontrolovat zbývající zásobník hlavního tasku (`uxTaskGetStackHighWaterMark`), výchozí je 3584 B.
-- [ ] **Cloud:** viz další kapitola.
+- [ ] **Cloud:** viz [TODO (cloud)](#todo-cloud).
 
 ---
 
-## Cloud (Cloudflare): návrh
+## Cloud (Cloudflare)
 
-Bonus ze zadání (bod 8): ukládat data na cloud pro pozdější analýzu (bod 9). **Zatím jen návrh, žádný kód.**
-
-> K 2026-11-28 nebyl v propojeném Cloudflare účtu žádný Worker, D1 databáze ani KV namespace a R2 nebylo zapnuté. Všechno je tedy potřeba vytvořit.
+Bonus ze zadání (bod 8): ukládat data na cloud pro pozdější analýzu (bod 9). Kapitola vznikla jako návrh (2026-11-28) a **je implementovaná**: panel v `components/espnow_manager/` (`CloudUploader`, `UploadSchedule`, `panel_clock`, podrobnosti v jeho [README](components/espnow_manager/README.md#nahrávání-na-server)), server ve [`server-dashboard`](../server-dashboard/). Na skutečné síti v učebnách zatím neověřeno.
 
 ### Architektura
 
@@ -83,7 +103,8 @@ Bonus ze zadání (bod 8): ukládat data na cloud pro pozdější analýzu (bod 
 - Výchozí: každých `kUploadEveryCycles` = 36 cyklů (6 h), počítadlo v RTC paměti. Hodnota je odhad, ladit podle měření odběru.
 - Horní mez: uzel drží jen 24 h, takže mezi dvěma úspěšnými nahráními nesmí uplynout 24 h. 6 h nechává prostor pro několik opakování.
 - Po neúspěchu: další pokus za 2^selhání cyklů, nejvýš za 36 cyklů (počítadlo selhání v RTC). Nikdy víc než **jeden pokus za cyklus**.
-- Nenahrávat při nízké baterii (práh doplnit, nad `kBatteryCriticalV`).
+- Nenahrávat při nízké baterii: pod `kUploadMinBatteryV` = 3,60 V se nahrání odloží (neznámé napětí nahrání neblokuje).
+- Když se místo aktuální historie uzlu posílala historie jeho předchozího běhu (`"prev"`, po restartu uzlu), aktuální se pošle hned v příštím cyklu.
 - Orientační energie jednoho nahrání: `E = I × t`. Odhad 6 s při průměrných ~120 mA (**neměřeno**) = asi 0,2 mAh (rozsah 0,1–0,42 mAh), tedy asi 0,8 mAh za den při 4 nahráních. Skutečnou hodnotu změřit.
 - Nahrávat v každém cyklu se nevyplatí, viz "Energetická bilance".
 
@@ -129,7 +150,7 @@ Tři varianty času:
 | 3: nahrání každý cyklus | 144 | ~60 mAh/den | ~57 dní (37–75) | stejná přesnost popisků jako varianta 2 |
 
 Závěry:
-- Displej dělá ~77 % spotřeby. Největší páka je strategie překreslování: překreslit jen každý 3. cyklus (nebo při změně kategorie) dá u varianty 2 asi 16 mAh/den, tedy ~210 dní. Plné překreslení aspoň jednou za 24 h zůstává.
+- Displej dělá ~77 % spotřeby. Největší páka je strategie překreslování: překreslit jen každý 3. cyklus (nebo při změně kategorie) dá u varianty 2 asi 16 mAh/den, tedy ~210 dní. **Tak je to teď implementované** (`kRedrawEveryCycles` = 3), skutečná výdrž záleží na tom, jak často se kategorie mění. Plné překreslení aspoň jednou za 24 h zůstává.
 - Proud celé desky ve spánku je největší neznámá: při 0,5 mA místo 50 µA klesne výdrž varianty 2 na ~80 dní.
 - Nahrání na výdrž varianty 2 skoro nemá vliv, na variantu 3 rozhodující.
 
@@ -236,32 +257,33 @@ CREATE TABLE node_status (
 
 Čas `ts` ve `samples` se dopočítá při vkládání podle pravidla v kapitole o čase. Po restartu uzlu (nové `boot_id`) začíná nová řada. Kdy proběhl, je poznat podle mezery v časech.
 
-### Plán pro firmware panelu
+### Firmware panelu (implementováno)
 
-Nová komponenta `components/cloud_uploader/` (podobné rozhraní jako `EspNowManager`: `begin()` / nahrání / `end()`):
+Nakonec ne samostatná komponenta `cloud_uploader/`, ale třídy v `components/espnow_manager/` (sdílí NVS a `recv_data` s `EspNowManager`):
 
-1. Sestavit JSON do statického bufferu (asi 4 KB) bez alokací na haldě.
-2. Připojit Wi-Fi STA (jiné rádio než ESP-NOW, `EspNowManager::end()` Wi-Fi zrušil a `esp_netif_init` i event loop nechal). `esp_netif_create_default_wifi_sta()` zatím nikdo nevolá.
-3. `esp_http_client` s certifikátovým balíčkem (`CONFIG_MBEDTLS_CERTIFICATE_BUNDLE`), timeouty: připojení do Wi-Fi 10 s, požadavek 10 s.
-4. Zpracovat odpověď, uložit `ack` do NVS, nastavit čas ze `server_unix`.
-5. Zavolat `end()` a jít spát.
+1. JSON se skládá do statického bufferu (5 KB) bez alokací na haldě (`cloud_payload`, jde testovat na PC).
+2. Wi-Fi STA se připojí až po `EspNowManager::end()`. Síť a TLS běží v pomocném tasku s 10 kB zásobníku (hlavní task má jen 3,5 kB).
+3. `esp_http_client` s certifikátovým balíčkem, timeouty: Wi-Fi 10 s, každá HTTP operace 10 s, celé nahrání nejvýš 60 s.
+4. Z odpovědi se uloží `ack` a jazyk do NVS a nastaví čas ze `server_unix`.
+5. Wi-Fi se vypne, panel jde spát.
 
-Zapojení do `main.cpp`: po `dashboard.refresh()` a `dashboard.end()` (napájení displeje vypnuté), jen když je nahrání na řadě a baterie je v pořádku.
+V `main.cpp` se nahrává po `dashboard.refresh()` a `dashboard.end()` (displej vypnutý), jen když je na řadě a baterie má aspoň 3,60 V. Bez platných hodin se nahrává ještě před překreslením.
 
-**Tajemství a Wi-Fi:** SSID, heslo a token **nikdy do gitu**. Repo je veřejné. Navrhuji `secrets.hpp` (v `.gitignore`) a `secrets.example.hpp` s prázdnými hodnotami v repu. V učebnách je speciální IoT síť. Ověřit: typ zabezpečení (jednoduché heslo je v pořádku, WPA2-Enterprise by bylo potřeba řešit zvlášť), zda je potřeba registrovat MAC adresu panelu, a hlavně zda z ní jde ven na port 443 (TLS) k `*.workers.dev`.
+**Tajemství a Wi-Fi:** SSID, heslo, URL a token jsou v `components/espnow_manager/secrets.h` (v `.gitignore`, vytvoří se při buildu ze `secrets.example.h`). **Nikdy do gitu**, repo je veřejné. Podporované sítě: WPA2/WPA3 Personal a otevřené, ne WPA2-Enterprise. U IoT sítě v učebnách ověřit: typ zabezpečení, zda je potřeba registrovat MAC adresu panelu, a hlavně zda z ní jde ven na port 443 (TLS) k `*.workers.dev`.
 
 ### Worker a nasazení (mimo tuto složku)
 
-Složka [`firmware/server-dashboard/`](../server-dashboard/) (TypeScript Worker, `wrangler.toml`, `schema.sql`, dashboard). Token jako Worker secret `INGEST_TOKEN`. Worker validuje schéma, počítá časy slotů, dělá `INSERT OR IGNORE` a vrací `ack`.
+Složka [`firmware/server-dashboard/`](../server-dashboard/) (TypeScript Worker, `wrangler.toml`, migrace D1, webový dashboard, nasazení přes GitHub Actions). Token jako Worker secret `INGEST_TOKEN`. Worker validuje schéma, počítá časy slotů, dělá `INSERT OR IGNORE` a vrací `ack`.
 
 ### TODO (cloud)
 
-- [ ] Nahrát hned v prvním cyklu po zapnutí (kvůli času) a v dashboardu doplnit popisky osy (`−6 h` + čas), když je čas platný. Mezi nahráními čas drží RTC.
+- [x] Nahrát hned v prvním cyklu po zapnutí (kvůli času), popisky osy grafu s časem, když je čas platný. Mezi nahráními čas drží RTC.
+- [x] D1 databáze, Worker, `/v1/ingest`, `/v1/export`, testy se syntetickými daty (vitest).
+- [x] Nahrávání v panelu (`CloudUploader`, `secrets.example.h`, zapojení do `main.cpp`).
+- [x] Historie předchozího běhu uzlu (`"prev"`) se po jeho restartu nahraje a po potvrzení smaže.
+- [ ] Doplnit `secrets.h` (IoT síť, URL Workeru, token) a první nahrání ze skutečného panelu.
 - [ ] IoT síť v učebnách: zabezpečení, registrace MAC, přístup ven na 443.
-- [ ] Vytvořit D1 databázi a Worker, nasadit schéma.
-- [ ] Napsat `/v1/ingest`, `/v1/export` a otestovat přes `curl` se syntetickými daty (bez hardwaru).
-- [ ] `cloud_uploader` + `secrets.example.hpp` + zapojení do `main.cpp`.
-- [ ] Změřit drift RTC za 6 h na desce (čas přes deep sleep přežije podle dokumentace) a ověřit, jestli je `dashboard.end()` bezpečné volat dvakrát.
+- [ ] Změřit drift RTC za 6 h na desce (čas přes deep sleep přežije podle dokumentace) a ověřit, jestli je `dashboard.end()` bezpečné volat dvakrát (`main.cpp` to při nahrání po překreslení dělá).
 - [ ] Změřit odběr nahrání, spánku celé desky a překreslení, upravit `kUploadEveryCycles` a energetickou bilanci.
 - [ ] Změřit paměť (halda) při TLS spojení.
 - [ ] Doplnit do dokumentace pro hodnocení (změřená energetická bilance místo odhadu, popis protokolu cloudu).
