@@ -68,7 +68,7 @@ Schéma zapojení viz `../../hardware/`.
 - [x] **Zastaralé měření:** `LET_E_STALE` nebo `age_s` > 120 s = "chyba čidla" (stejně jako webový dashboard). Neúplná historie se zarovná k "teď" a chybějící sloty jsou v grafu mezera.
 - [ ] **Po podpětí** se panel podle kódu budí dál každých 10 min, jen aby změřil baterii. Zvážit delší spánek (DECISIONS bod 6).
 - [ ] **ESP-NOW vůči druhému týmu:** kanál (`CHANNEL` = 1) a šifrování (`peerInfo.encrypt = false`) domluvit s druhým týmem.
-- [ ] **Měření odběru** (společně s rolí "Napájení a měření"): proud celé desky ve spánku, energie jednoho překreslení a jednoho nahrání. Odhad je v kapitole "Energetická bilance".
+- [ ] **Měření odběru** (společně s rolí "Napájení a měření"): spánek (≈ 25 µA) a cyklus s překreslením (≈ 0,31 mAh) změřeny 2026-12-02, zbývá cyklus jen se syncem a samotné nahrání. Viz kapitola "Energetická bilance".
 - [ ] **Integrační test** se skutečnými uzly (`sensor-node` už má firmware se SCD41 a ESP-NOW).
 - [ ] Zkontrolovat zbývající zásobník hlavního tasku (`uxTaskGetStackHighWaterMark`), výchozí je 3584 B.
 - [ ] **Cloud:** viz [TODO (cloud)](#todo-cloud).
@@ -128,7 +128,35 @@ Co z toho plyne pro panel:
 - Volitelně `CONFIG_RTC_CLK_SRC_INT_8MD256` (stabilnější zdroj, +5 µA, tedy +0,12 mAh/den). Zatím není potřeba.
 - Neověřeno: skutečný drift na desce (změřit) a jestli to s Wi-Fi/ESP-NOW nic nekazí.
 
-### Energetická bilance (odhad, neměřeno)
+### Energetická bilance
+
+#### Naměřeno (2026-12-02)
+
+Laboratorní zdroj, shunt na low-side, osciloskop Tektronix TDS1001. Záporná svorka zdroje uzemněná, jinak svodový proud zdroje dělá na 1 kΩ síťový brum ±100 mV.
+
+| Režim | Shunt | Úbytek | Proud | Doba |
+|---|---|---|---|---|
+| Cyklus s překreslením, plató | 1,1 Ω | ≈ 56 mV | ≈ 51 mA | ≈ 22 s |
+| Cyklus s překreslením, špička po probuzení | 1,1 Ω | ≈ 360 mV | ≈ 327 mA | krátký zákmit (při 2,5 s/div možná podhodnocený) |
+| Deep sleep celé desky | 1 kΩ | ≈ 25 mV | **≈ 25 µA** | zbytek periody |
+
+Náboj jednoho cyklu s překreslením: 51 mA × 22 s ≈ **0,31 mAh**.
+
+Přepočet na den (144 cyklů, překreslení každý 3. cyklus, využitelných ~3400 mAh):
+
+| Položka | Výpočet | Za den |
+|---|---|---|
+| Cykly s překreslením (naměřeno) | 48 × 0,31 mAh | 14,9 mAh |
+| Cykly jen se syncem (odhad níže) | 96 × 0,042 mAh | 4,0 mAh |
+| Nahrání (odhad níže) | 4 × 0,2 mAh | 0,8 mAh |
+| Deep sleep (naměřeno) | 25 µA × 24 h | 0,6 mAh |
+| **Celkem** | | **≈ 20 mAh/den → ≈ 165 dní** |
+
+Při překreslení v každém cyklu (např. CO₂ kolísá kolem prahu) vychází ~46 mAh/den, tedy ~74 dní.
+
+Zbývá změřit: cyklus jen se syncem (bez překreslení) a cyklus s nahráním zvlášť. Nebylo ověřeno, jestli naměřený 22s cyklus neobsahoval i nahrání (první probuzení po zapnutí nahrává před překreslením).
+
+#### Původní odhad (před měřením)
 
 Odhad pro 144 cyklů za den, využitelných ~3400 mAh z 4000 mAh (cutoff 3,4 V, ztráty), proud brán přímo z baterie. **Všechny vstupy kromě spánku čipu jsou odhad**, deska ESPink nemá v dokumentaci uvedený odběr ve spánku.
 
