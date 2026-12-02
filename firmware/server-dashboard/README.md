@@ -154,7 +154,7 @@ Statické soubory v `public/` (HTML, CSS, ES moduly, **bez build kroku a bez kni
 
 Přístupnost: světlý i tmavý motiv, barvy učeben ověřené na barvoslepost, stav nikdy jen barvou (vždy i text), graf ovladatelný klávesnicí a s tabulkovou alternativou.
 
-**Čerstvost dat:** panel posílá dávku jen jednou za ~6 h, takže karty ukazují stav z poslední dávky, ne „živě“. Proto je u každé karty čas měření a v hlavičce indikátor: zelená = v pořádku, žlutá = panel se opozdil, červená = přes 24 h ticho (uzly drží jen 24 h historie, data se začínají ztrácet).
+**Čerstvost dat:** panel posílá dávku jen jednou za ~6 h (dřív jen výjimečně, třeba po resetu, viz [Kdy nahrávat](../central-station/README.md#kdy-nahrávat)), takže karty ukazují stav z poslední dávky, ne „živě“. Proto je u každé karty čas měření a v hlavičce indikátor: zelená = v pořádku, žlutá = panel se opozdil, červená = přes 24 h ticho (uzly drží jen 24 h historie, data se začínají ztrácet).
 
 ## Struktura
 

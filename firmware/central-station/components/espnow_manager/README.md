@@ -218,11 +218,13 @@ if (plan.due()) {
 
 | `Result` | Kdy | `UploadSchedule` |
 |---|---|---|
-| `Ok` | HTTP 200 a `"ok": true` | další za běžný interval |
+| `Ok` | HTTP 200 a `"ok": true` | další za běžný interval (v režimu po jednom uzlu další uzel hned v příštím cyklu) |
 | `Retry` | Wi-Fi, síť, timeout, 429, 5xx, nečitelná odpověď | za 2, 4, 8 … cyklů, nejvýš za interval |
 | `Rejected` | 400, 401, 403, `"ok": false` | za běžný interval (opakování nepomůže) |
 | `TooLarge` | 413, nebo se dávka nevešla do bufferu | další cykly po jednom uzlu |
 | `NotConfigured` | prázdné údaje v `secrets.h` | za běžný interval |
+
+Mimo `UploadSchedule` řeší aplikace (`main.cpp`) ještě dvě věci: po resetu (ne po deep sleepu) je `UploadSchedule` nulová, takže se nahrává hned, a když `morePending()` vrátí `true` (posílala se historie `"prev"`), nastaví další nahrání na příští cyklus. Úplný seznam případů, kdy panel nahrává dřív než za 6 h, je v [README panelu](../../README.md#kdy-nahrávat).
 
 Za cyklus proběhne nejvýš jeden pokus. Timeouty: připojení k Wi-Fi 10 s, každá HTTP operace 10 s.
 

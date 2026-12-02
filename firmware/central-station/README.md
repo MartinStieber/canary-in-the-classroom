@@ -30,7 +30,7 @@ Panel se budí každých **10 min** (`kCyclePeriodUs`, jeden slot historie uzlu)
    - od posledního překreslení uběhly **3 cykly (30 min)** (`kRedrawEveryCycles`).
    
    Jinak displej zůstane, jak je (e-paper obraz drží bez napájení). Každé překreslení je plné (12 až 20 s, bez ghostingu).
-5. **Nahrání na server**, když je na řadě (`UploadSchedule`): běžně každých 36 cyklů (6 h), po chybě dřív (2, 4, 8 … cyklů), jen při baterii aspoň 3,60 V. Wi-Fi se zapíná až po vypnutí displeje. Výjimka: dokud panel nemá platné hodiny (po zapnutí), nahrává **před** překreslením, aby čas ze serveru ukázal už v tomto cyklu.
+5. **Nahrání na server**, když je na řadě (`UploadSchedule`): běžně každých 36 cyklů (6 h), jen při baterii aspoň 3,60 V. Dřív jen po resetu, po chybě, po restartu uzlu a po 413, úplný seznam v [Kdy nahrávat](#kdy-nahrávat). Wi-Fi se zapíná až po vypnutí displeje. Výjimka: dokud panel nemá platné hodiny (po zapnutí), nahrává **před** překreslením, aby čas ze serveru ukázal už v tomto cyklu.
 6. **Deep sleep** na zbytek 10minutové periody (délka cyklu se odečte, nejméně 30 s).
 
 Co z toho plyne:
@@ -102,9 +102,20 @@ Bonus ze zadání (bod 8): ukládat data na cloud pro pozdější analýzu (bod 
 
 - Výchozí: každých `kUploadEveryCycles` = 36 cyklů (6 h), počítadlo v RTC paměti. Hodnota je odhad, ladit podle měření odběru.
 - Horní mez: uzel drží jen 24 h, takže mezi dvěma úspěšnými nahráními nesmí uplynout 24 h. 6 h nechává prostor pro několik opakování.
-- Po neúspěchu: další pokus za 2^selhání cyklů, nejvýš za 36 cyklů (počítadlo selhání v RTC). Nikdy víc než **jeden pokus za cyklus**.
-- Nenahrávat při nízké baterii: pod `kUploadMinBatteryV` = 3,60 V se nahrání odloží (neznámé napětí nahrání neblokuje).
-- Když se místo aktuální historie uzlu posílala historie jeho předchozího běhu (`"prev"`, po restartu uzlu), aktuální se pošle hned v příštím cyklu.
+- Nikdy víc než **jeden pokus za cyklus** (10 min).
+- Nenahrávat při nízké baterii: pod `kUploadMinBatteryV` = 3,60 V se nahrání odloží (neznámé napětí nahrání neblokuje). Pod 3,40 V (výzva k nabití) panel jen spí a odpočet stojí, dokud se baterie nenabije nad 3,60 V.
+- Výpadek uzlu ani změna hodnot nahrání **nespustí**. Neodpovídající uzel se pošle jako `"online": false` až v nejbližším nahrání podle plánu.
+
+Dřív než za 36 cyklů se nahrává **jen** v těchto případech (všechny jsou vidět v `panel_status` na serveru: `cycle`, `reset_reason`):
+
+| Kdy | Další nahrání | Proč |
+|---|---|---|
+| Po jakémkoli resetu kromě probuzení z deep sleep (zapnutí, nahrání firmwaru, pád, watchdog, brownout) | hned v 1. cyklu | `UploadSchedule` je v RTC paměti a reset ji vynuluje. Panel navíc potřebuje čas ze serveru. |
+| Nahrání se nepovedlo (Wi-Fi, síť, timeout, 429, 5xx) | za 2, 4, 8, 16, 32 cyklů, nejvýš za 36 | `Retry`, počítadlo selhání v RTC |
+| Za uzel se posílala historie jeho předchozího běhu (`"prev"`, po restartu uzlu) místo aktuální | v příštím cyklu | aktuální historie čeká (`morePending()`, `main.cpp`) |
+| Dávka se nevešla (413 nebo buffer) | v příštích cyklech po jednom uzlu (1, 2, 3), pak zase za 36 | `TooLarge` → `splitNode` |
+
+Typicky tedy po zapnutí panelu přijdou na server dvě nahrání 10 min po sobě (cyklus 1 a 2), když se mezitím restartoval některý uzel.
 - Orientační energie jednoho nahrání: `E = I × t`. Odhad 6 s při průměrných ~120 mA (**neměřeno**) = asi 0,2 mAh (rozsah 0,1–0,42 mAh), tedy asi 0,8 mAh za den při 4 nahráních. Skutečnou hodnotu změřit.
 - Nahrávat v každém cyklu se nevyplatí, viz "Energetická bilance".
 
