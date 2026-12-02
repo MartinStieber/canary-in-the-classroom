@@ -59,9 +59,9 @@ constexpr uint8_t kRedrawEveryCycles = 3;
 
 /** Názvy učeben, index = node_id - 1. TODO: doplnit skutečné učebny. */
 constexpr const char *kRoomNames[dash::kRoomCount] = {
-    "Učebna 1",
-    "Učebna 2",
-    "Učebna 3",
+    "SE3.142",
+    "SE3.146",
+    "SE3.147",
 };
 
 /** Časová zóna pro výpis data a času na displeji (SEČ/SELČ s automatickým přechodem). */
