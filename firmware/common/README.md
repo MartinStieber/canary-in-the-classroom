@@ -214,14 +214,14 @@ Historii přijme, jen když dorazily všechny části, sloty na sebe **navazují
 
 | Situace | Co udělá panel |
 |---|---|
-| nové `boot_id` | starou historii (pokud ji má) přesune do `prev` v NVS a ještě v tomto cyklu ji nahraje na server; novou stahuje od začátku. Podrobně v [README `espnow_manager`](../central-station/components/espnow_manager/README.md#restart-uzlu). |
+| nové `boot_id` | starou historii (pokud ji má) zařadí do fronty `prev` v NVS (až 2 předchozí běhy na uzel) a ještě v tomto cyklu začne nahrávat na server; novou stahuje od začátku. Podrobně v [README `espnow_manager`](../central-station/components/espnow_manager/README.md#restart-uzlu). |
 | uzel neodpoví ani na třetí pokus | označí ho za nedostupný a pokračuje dalším |
 | přišel `RESP`, ale ne celá historie | aktuální hodnoty použije, historii ne |
 | panel spal nebo se restartoval | pokračuje s `boot_id`, `have_seq` a historií z NVS |
 
 ## Co ověřit při prvním propojení
 
-- [ ] Skutečné MAC adresy v `let_proto.hpp`.
+- [x] Skutečné MAC adresy v `let_proto.hpp` (uzly 1 a 2 s panelem komunikují).
 - [ ] Stejný kanál a `team_id` na obou stranách (kanál ještě potvrdit s druhým týmem).
 - [ ] Uzel stihne `RESP` do 100 ms a mezi zprávami `HIST` nedělá delší pauzy.
 - [ ] Opakovaný `req_id` vrací stejnou odpověď.

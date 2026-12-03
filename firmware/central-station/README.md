@@ -70,7 +70,8 @@ Schéma zapojení viz `../../hardware/`.
 - [ ] **Po podpětí** se panel podle kódu budí dál každých 10 min, jen aby změřil baterii. Zvážit delší spánek (DECISIONS bod 6).
 - [ ] **ESP-NOW vůči druhému týmu:** kanál (`CHANNEL` = 1) a šifrování (`peerInfo.encrypt = false`) domluvit s druhým týmem.
 - [ ] **Měření odběru** (společně s rolí "Napájení a měření"): spánek (≈ 25 µA) a cyklus s překreslením (≈ 0,31 mAh) změřeny 2026-12-02, zbývá cyklus jen se syncem a samotné nahrání. Viz kapitola "Energetická bilance".
-- [ ] **Integrační test** se skutečnými uzly (`sensor-node` už má firmware se SCD41 a ESP-NOW).
+- [ ] **Integrační test** se skutečnými uzly. Panel s uzly 1 a 2 (`sensor-node`) komunikuje a nahrává od 2. 12. 2026. Zbývá ověřit scénáře z [README `common`](../common/README.md#co-ověřit-při-prvním-propojení) a [restart uzlu s frontou `prev`](../c3-dummy-node/README.md#test-restartu-uzlu); uzel 3 (`c3-dummy-node`) zatím není zapojený.
+- [ ] **Uzel 2 se často restartuje** (podle serveru 2. a 3. 12. asi 8× za den). Po aktualizaci firmwaru uzlů je příčina vidět v okně Diagnostika.
 - [ ] Zkontrolovat zbývající zásobník hlavního tasku (`uxTaskGetStackHighWaterMark`), výchozí je 3584 B.
 - [ ] **Cloud:** viz [TODO (cloud)](#todo-cloud).
 
@@ -113,11 +114,11 @@ Dřív než za 36 cyklů se nahrává **jen** v těchto případech (všechny js
 |---|---|---|
 | Po jakémkoli resetu kromě probuzení z deep sleep (zapnutí, nahrání firmwaru, pád, watchdog, brownout) | hned v 1. cyklu | `UploadSchedule` je v RTC paměti a reset ji vynuluje. Panel navíc potřebuje čas ze serveru. |
 | Nahrání se nepovedlo (Wi-Fi, síť, timeout, 429, 5xx) | za 2, 4, 8, 16, 32 cyklů, nejvýš za 36 | `Retry`, počítadlo selhání v RTC |
-| Panel zjistil restart uzlu a měl historii jeho předchozího běhu (`recv_data::restarted`) | **v tomto cyklu** | historie starého běhu je už jen v NVS panelu (`"prev"`, jedna na uzel). Kdyby čekala ≤ 6 h, další restart uzlu by ji mohl připravit o místo. Neplatí po chybách sítě (běží pauza 2, 4, 8 … cyklů), `UploadSchedule::expedite()` v `main.cpp`. |
-| Za uzel se posílala historie jeho předchozího běhu (`"prev"`, po restartu uzlu) místo aktuální | v příštím cyklu | aktuální historie čeká (`morePending()`, `main.cpp`) |
+| Panel zjistil restart uzlu a měl historii jeho předchozího běhu (`recv_data::restarted`) | **v tomto cyklu** | historie starého běhu je už jen v NVS panelu (`"prev"`, fronta až 2 na uzel). Kdyby čekala ≤ 6 h, další restarty uzlu by frontu zaplnily a nejnovější historie by se zahodila. Neplatí po chybách sítě (běží pauza 2, 4, 8 … cyklů), `UploadSchedule::expedite()` v `main.cpp`. |
+| Za uzel se posílala historie jeho předchozího běhu (`"prev"`, po restartu uzlu) místo aktuální, nebo ve frontě čeká další předchozí běh | v příštím cyklu | jedna historie za nahrání; zbytek fronty a aktuální historie čekají (`morePending()`, `main.cpp`) |
 | Dávka se nevešla (413 nebo buffer) | v příštích cyklech po jednom uzlu (1, 2, 3), pak zase za 36 | `TooLarge` → `splitNode` |
 
-Typicky tedy po restartu uzlu přijdou na server dvě nahrání 10 min po sobě: v cyklu, kdy ho panel zjistil (stará historie jako `"prev"`), a v dalším (aktuální historie). Stará historie by se ztratila jen při dvou restartech uzlu během jednoho 10min cyklu, nebo když nahrání selhává (pak čekající `"prev"` zůstane a zahodí se novější).
+Typicky tedy po restartu uzlu přijdou na server dvě nahrání 10 min po sobě: v cyklu, kdy ho panel zjistil (stará historie jako `"prev"`), a v dalším (aktuální historie). Při dvou restartech bez nahrání mezi nimi (fronta `[A, B]`) jsou to tři nahrání: `A`, `B`, aktuální. Historie by se ztratila až při třetím restartu dřív, než se fronta stihne nahrát (tři restarty v jednom nebo dvou 10min cyklech, nebo když nahrání delší dobu selhává). Pak čekající starší historie zůstanou a zahodí se ta nejnovější.
 - Orientační energie jednoho nahrání: `E = I × t`. Odhad 6 s při průměrných ~120 mA (**neměřeno**) = asi 0,2 mAh (rozsah 0,1–0,42 mAh), tedy asi 0,8 mAh za den při 4 nahráních. Skutečnou hodnotu změřit.
 - Nahrávat v každém cyklu se nevyplatí, viz "Energetická bilance".
 
@@ -264,7 +265,7 @@ Do dávky patří jen uzly, které mají historii potvrzenou (`history_valid`) a
 }
 ```
 
-Panel posune "odesláno do" **jen** pro uzly v `ack` a jen po `ok: true`. Hodnoty se ukládají do NVS (namespace `cloud`, klíče `n1_up` až `n3_up`: `boot_id` + `last_seq`). Při změně `boot_id` (restart uzlu) se odesílá znovu od začátku nové historie. Historii starého `boot_id`, kterou server ještě nepotvrdil, panel drží v NVS (`espnow_mgr`, `n<id>_prev`) a pošle ji při dalším nahrání jako `"prev"` místo `"hist"` daného uzlu. Po potvrzení ji smaže a aktuální historii pošle hned v příštím cyklu.
+Panel posune "odesláno do" **jen** pro uzly v `ack` a jen po `ok: true`. Hodnoty se ukládají do NVS (namespace `cloud`, klíče `n1_up` až `n3_up`: `boot_id` + `last_seq`). Při změně `boot_id` (restart uzlu) se odesílá znovu od začátku nové historie. Historie starých `boot_id`, které server ještě nepotvrdil, panel drží v NVS (`espnow_mgr`, fronta `n<id>_prev0/1`, nejvýš 2 na uzel) a posílá je po jedné, od nejstarší, jako `"prev"` místo `"hist"` daného uzlu. Po potvrzení každou smaže a další (nebo aktuální historii) pošle hned v příštím cyklu.
 
 **Chyby:**
 
@@ -326,10 +327,10 @@ Složka [`firmware/server-dashboard/`](../server-dashboard/) (TypeScript Worker,
 - [x] Nahrát hned v prvním cyklu po zapnutí (kvůli času), popisky osy grafu s časem, když je čas platný. Mezi nahráními čas drží RTC.
 - [x] D1 databáze, Worker, `/v1/ingest`, `/v1/export`, testy se syntetickými daty (vitest).
 - [x] Nahrávání v panelu (`CloudUploader`, `secrets.example.h`, zapojení do `main.cpp`).
-- [x] Historie předchozího běhu uzlu (`"prev"`) se po jeho restartu nahraje a po potvrzení smaže.
-- [ ] Doplnit `secrets.h` (IoT síť, URL Workeru, token) a první nahrání ze skutečného panelu.
+- [x] Historie předchozího běhu uzlu (`"prev"`) se po jeho restartu nahraje a po potvrzení smaže; fronta 2 předchozích běhů na uzel, při plné frontě se zahodí nejnovější.
+- [x] Doplnit `secrets.h` (Wi-Fi, URL Workeru, token) a první nahrání ze skutečného panelu (od 2. 12. 2026).
 - [ ] IoT síť v učebnách: zabezpečení, registrace MAC, přístup ven na 443.
 - [ ] Změřit drift RTC za 6 h na desce (čas přes deep sleep přežije podle dokumentace) a ověřit, jestli je `dashboard.end()` bezpečné volat dvakrát (`main.cpp` to při nahrání po překreslení dělá).
-- [ ] Změřit odběr nahrání, spánku celé desky a překreslení, upravit `kUploadEveryCycles` a energetickou bilanci.
+- [ ] Změřit odběr samotného nahrání (spánek a cyklus s překreslením změřeny 2026-12-02, viz Energetická bilance), podle toho upravit `kUploadEveryCycles`.
 - [ ] Změřit paměť (halda) při TLS spojení.
 - [ ] Doplnit do dokumentace pro hodnocení (změřená energetická bilance místo odhadu, popis protokolu cloudu).

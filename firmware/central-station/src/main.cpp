@@ -58,7 +58,7 @@ constexpr uint64_t kMinSleepUs = 30ULL * 1000 * 1000;
  */
 constexpr uint8_t kRedrawEveryCycles = 3;
 
-/** Názvy učeben, index = node_id - 1. TODO: doplnit skutečné učebny. */
+/** Názvy učeben, index = node_id - 1. Stejné jsou v ROOM_NAMES ve wrangler.toml serveru. */
 constexpr const char *kRoomNames[dash::kRoomCount] = {
     "SE3.142",
     "SE3.146",
@@ -445,8 +445,10 @@ void uploadToCloud(CloudUploader &uploader, EspNowManager &espnow, const EspNowM
 
 /**
  * Restart uzlu: historie jeho předchozího běhu je teď jen v NVS panelu
- * ("prev", jedna na uzel). Nahrát ji hned v tomto cyklu, ne až za ≤ 6 h,
- * jinak by ji další restart uzlu před nahráním nechal zahodit.
+ * ("prev", fronta až EspNowManager::PREV_QUEUE na uzel). Nahrát ji hned
+ * v tomto cyklu, ne až za ≤ 6 h: při plné frontě by další restart uzlu
+ * před nahráním svou historii zahodil. Další položky fronty a aktuální
+ * historie jdou v dalších cyklech (morePending() -> expedite()).
  * Reaguje jen na nově zjištěný restart (rx.restarted), ne na pouhou existenci
  * "prev": kdyby ji server opakovaně odmítal, panel by nahrával každý cyklus.
  * Volat po syncNodes() a před s_upload.tick().

@@ -127,11 +127,16 @@ CloudUploader::Result CloudUploader::upload(const EspNowManager::recv_data &rx, 
 
         // Historie předchozího běhu uzlu (po jeho restartu) má přednost:
         // aktuální historie na panelu i uzlu ještě vydrží, ta stará už jen v NVS panelu.
+        // Posílá se jen nejstarší z fronty (rx.prev_history), jedna za nahrání.
         const bool sendingPrev = addPrevious(r, rx, i, sent[i]);
         if (sendingPrev)
         {
             slotCount += r.prev_count;
             pending = true;
+        }
+        else if (prevConfirmed[i] && rx.prev_queued[i] > 1)
+        {
+            pending = true; // nejstarší už server měl, ve frontě čeká další
         }
 
         if (!r.online)

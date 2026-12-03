@@ -35,11 +35,18 @@ Konstanty jsou na začátku [`src/main.cpp`](src/main.cpp) (`SAMPLE_INTERVAL_MS`
 
 Uzel se dá kdykoli restartovat tlačítkem RESET (EN): přijde o historii, dostane nové `boot_id` a jako důvod pošle `LET_RST_EXT`. Panel pak:
 
-1. v příštím cyklu pozná nové `boot_id`, přesune historii starého běhu do `prev` a nahraje ji ještě v tomto cyklu (log `Node 3 restarted (boot …), upload moved to this cycle`),
+1. v příštím cyklu pozná nové `boot_id`, zařadí historii starého běhu do fronty `prev` a nahraje ji ještě v tomto cyklu (log `Node 3 restarted (boot …), upload moved to this cycle`),
 2. v dalším cyklu nahraje aktuální historii,
 3. na dashboardu se start objeví v okně **Nastavení → Diagnostika** s důvodem „reset tlačítkem (EN)“.
 
 Pro rychlejší test jde v panelu dočasně snížit `kUploadEveryCycles` v `central-station/src/main.cpp` (pak vrátit na 36).
+
+**Fronta dvou předchozích běhů.** Dva restarty uvnitř jednoho cyklu panelu frontu nezaplní: panel uvidí jen poslední `boot_id` a historii prostředního běhu nikdy nestáhl. Frontu `[A, B]` vytvoří nahrání, které mezi restarty selže:
+
+1. Vypnout Wi-Fi síť panelu (nebo AP) a resetovat uzel. Panel v příštím cyklu zařadí `A` (`keeping … (1 in queue)`), nahrání selže.
+2. Po dalším cyklu panelu resetovat uzel znovu. Panel zařadí `B` (`(2 in queue)`).
+3. Zapnout síť. Po pauze po chybách (2, 4 … cykly) panel nahraje `A`, v dalším cyklu `B` a pak aktuální historii (`confirmed by server … (1 still waiting)`, pak `(0 still waiting)`).
+4. Na serveru (`/v1/export` nebo okno Diagnostika) jsou všechny tři běhy. Třetí reset před nahráním fronty by nejnovější historii zahodil (`older histories still waiting for upload`).
 
 ## Omezení
 

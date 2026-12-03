@@ -81,8 +81,9 @@ public:
 
     /**
      * true = poslední upload() místo historie některého uzlu poslal jeho
-     * předchozí běh, takže aktuální historie čeká na další nahrání
-     * (stačí hned v příštím cyklu).
+     * předchozí běh (nebo ve frontě předchozích běhů čeká další), takže
+     * aktuální historie čeká na další nahrání (stačí hned v příštím cyklu).
+     * Zůstává true, dokud je ve frontě co posílat: jedna historie za nahrání.
      */
     bool morePending() const { return pending; }
 

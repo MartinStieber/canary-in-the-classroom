@@ -33,6 +33,7 @@ Co rozhodnout navíc: jestli se čte "změna kategorie" i pro trend (CO₂ roste
 
 **Návrh:** B, s možností přejít na C, pokud měření ukáže, že baterie nestačí.
 **Implementováno:** C (přechod na B = změnit `kRedrawEveryCycles` na 2).
+**Naměřeno (2026-12-02):** s C ≈ 20 mAh/den, tedy ≈ 165 dní; při překreslení v každém cyklu ≈ 74 dní. Odhady v tabulce jsou starší a počítaly s jinou spotřebou; podrobně v [README panelu](firmware/central-station/README.md#energetická-bilance).
 **Rozhodnuto:** …
 
 ## 2. Jak často nahrávat na cloud
@@ -47,7 +48,7 @@ Uzly drží historii 24 h, takže mezi dvěma úspěšnými nahráními nesmí u
 | každých 12 až 24 h | ~106 dní | nejlevnější | zbývá málo času na opakování, při výpadku sítě hrozí ztráta dat z uzlu |
 
 **Návrh:** 6 h (`kUploadEveryCycles` = 36), ladit podle měření.
-**Implementováno:** 6 h. Dřív jen po resetu panelu (hned), po chybě (za 2, 4, 8 … cyklů), po restartu uzlu (historie starého běhu hned v tomto cyklu, aktuální v příštím) a po 413 (po jednom uzlu v příštích cyklech). Podrobně v [README panelu](firmware/central-station/README.md#kdy-nahrávat).
+**Implementováno:** 6 h. Dřív jen po resetu panelu (hned), po chybě (za 2, 4, 8 … cyklů), po restartu uzlu (historie starého běhu hned v tomto cyklu, aktuální v příštím; panel drží frontu až 2 předchozích běhů na uzel a posílá je po jedné) a po 413 (po jednom uzlu v příštích cyklech). Podrobně v [README panelu](firmware/central-station/README.md#kdy-nahrávat).
 **Rozhodnuto:** …
 
 ## 3. Zdroj času na panelu

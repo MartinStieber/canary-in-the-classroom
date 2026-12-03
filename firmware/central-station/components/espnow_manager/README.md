@@ -23,8 +23,8 @@ V `CMakeLists.txt` své komponenty přidej `REQUIRES espnow_manager`.
 
 extern "C" void app_main(void)
 {
-    static EspNowManager espnow;                 // static: asi 1 kB
-    static EspNowManager::recv_data data;        // static: asi 1 kB
+    static EspNowManager espnow;                 // static: asi 2,9 kB
+    static EspNowManager::recv_data data;        // static: asi 2 kB
 
     ESP_ERROR_CHECK(espnow.begin());
 
@@ -50,8 +50,9 @@ extern "C" void app_main(void)
 | `begin()` | Inicializuje NVS, Wi-Fi (STA, kanál `CHANNEL`), ESP-NOW, přijímací frontu a peery. Poprvé načte stav uzlů z NVS. |
 | `sync(data, flags)` | Postupně se dotáže všech uzlů, naplní `data` a uloží změny do NVS. Blokuje. |
 | `end()` | Zruší ESP-NOW, vypne Wi-Fi, smaže frontu. Volá ho i destruktor. |
-| `dropPrevious(node_id, boot_id)` | Zahodí historii předchozího běhu uzlu (`prev_history`), když ji potvrdil server. Funguje i po `end()`. |
+| `dropPrevious(node_id, boot_id)` | Zahodí z fronty historii předchozího běhu uzlu s tímto `boot_id` (obvykle `prev_history`, tedy nejstarší), když ji potvrdil server. Další ve frontě se posune na začátek. Funguje i po `end()`. |
 | `NODE_COUNT` | Počet uzlů (3). |
+| `PREV_QUEUE` | Kolik historií předchozích běhů panel drží na uzel (2). |
 
 ### Flags pro `sync()`
 
@@ -80,7 +81,8 @@ Všechna pole se indexují `node_id - 1`.
 | `RSSI` | Síla signálu [dBm] | `valid` |
 | `history_valid` | Historie byla v tomto cyklu potvrzena jako aktuální. | vždy |
 | `history` | Poslední historie, kterou panel zná. | aktuální jen při `history_valid` |
-| `prev_history`, `prev_boot_id`, `prev_hist_unix` | Historie předchozího běhu uzlu (před restartem), kterou ještě nepotvrdil server; `boot_id` toho běhu; kdy panel viděl jeho nejnovější slot (unix, 0 = neví). Prázdná (`count` 0) = žádná. | vždy, i u uzlů, které neodpověděly |
+| `prev_history`, `prev_boot_id`, `prev_hist_unix` | **Nejstarší** historie z fronty předchozích běhů uzlu (před restartem), kterou ještě nepotvrdil server; `boot_id` toho běhu; kdy panel viděl jeho nejnovější slot (unix, 0 = neví). Prázdná (`count` 0) = žádná. | vždy, i u uzlů, které neodpověděly |
+| `prev_queued` | Kolik historií předchozích běhů čeká na server (0 až `PREV_QUEUE`). | vždy |
 | `restarted` | V tomto `sync()` se zjistil restart uzlu (jiné `boot_id`) a panel měl historii jeho předchozího běhu. Aplikace podle toho nahraje hned (`UploadSchedule::expedite()`). | vždy |
 
 - Když uzel neodpoví, hodnoty měření v `data` **zůstanou z minulého volání**. Vždy nejdřív zkontroluj `valid`.
@@ -112,8 +114,8 @@ Všechny mají tag `EspNowManager`.
 | Úroveň | Příklady |
 |---|---|
 | Error | selhání inicializace, odeslání nebo přidání peeru, špatné parametry |
-| Warning | opakování dotazu, uzel bez odpovědi, neplatná zpráva, neúplná historie, plná fronta, smazání NVS, chyba čtení nebo zápisu stavu, zahozená historie běhu při druhém restartu (`dropping history of boot`) |
-| Info | úspěšná inicializace, načtení stavu, restart uzlu (staré a nové `boot_id`, `reset_reason`), přesun historie do `prev`, souhrn po `sync()` |
+| Warning | opakování dotazu, uzel bez odpovědi, neplatná zpráva, neúplná historie, plná fronta, smazání NVS, chyba čtení nebo zápisu stavu, zahozená historie běhu při plné frontě (`dropping history of boot`), neplatná nebo nadbytečná uložená historie |
+| Info | úspěšná inicializace, načtení stavu, restart uzlu (staré a nové `boot_id`, `reset_reason`), zařazení historie do fronty `prev` (`keeping … (N in queue)`), její potvrzení serverem (`confirmed by server … (N still waiting)`), souhrn po `sync()` |
 | Debug | paket od neznámého odesílatele |
 
 Pro debug zprávy je potřeba zvýšit úroveň logování v konfiguraci projektu.
@@ -125,16 +127,18 @@ Pro debug zprávy je potřeba zvýšit úroveň logování v konfiguraci projekt
 3. `sync()` čeká nejvýše 100 ms na `RESP` a po každé další zprávě (`HIST`) znovu nejvýše 100 ms. Zprávy mohou přijít v libovolném pořadí.
 4. Kontroluje se MAC, hlavička, `req_id`, délka, obsah a návaznost historie.
 5. Historie se spojí s uloženou a ořízne na 144 slotů. Změní se jen tehdy, když dorazila celá a navazuje.
-6. Když se změní `boot_id` (restart uzlu), uložená historie se přesune do `prev_history` (a do NVS), aby se mohla nahrát na server, nastaví se `restarted` a stahuje se nová. Viz [Restart uzlu](#restart-uzlu).
+6. Když se změní `boot_id` (restart uzlu), uložená historie se zařadí do fronty předchozích běhů (a do NVS), aby se mohla nahrát na server, nastaví se `restarted` a stahuje se nová. Viz [Restart uzlu](#restart-uzlu).
 
 ### Restart uzlu
 
 Uzel drží historii jen v RAM, po restartu začíná znovu od slotu 1 s novým `boot_id`. Sloty, které panel stáhl, ale ještě nenahrál na server, jsou pak **jen v NVS panelu**.
 
-1. `sync()` pozná jiné `boot_id` v `RESP`. Měl-li panel historii starého běhu, přesune ji do `prev_history` (NVS klíč `n<id>_prev`) a nastaví `restarted[i]`.
+1. `sync()` pozná jiné `boot_id` v `RESP`. Měl-li panel historii starého běhu, zařadí ji na konec **fronty předchozích běhů** (až `PREV_QUEUE` = 2 na uzel, NVS klíče `n<id>_prev0` a `n<id>_prev1`) a nastaví `restarted[i]`.
 2. `main.cpp` (`expediteUploadAfterRestart()`) podle `restarted` zavolá `UploadSchedule::expedite()`: nahrání proběhne **ještě v tomto cyklu**, ne až za ≤ 6 h. Neplatí po chybách sítě (`failures > 0`, běží prodlužovaná pauza) a nic se nemění, když je nahrání na řadě stejně.
-3. `CloudUploader` pošle starou historii jako `"prev"`, po potvrzení serverem ji `dropPrevious()` smaže. Aktuální historie uzlu jde v příštím cyklu (`morePending()`).
-4. Na uzel je jen **jeden** `prev`. Kdyby se uzel restartoval znovu dřív, než se `prev` nahraje (dva restarty v jednom 10min cyklu, nebo nahrání selhalo), čekající starší historie se **nepřepíše** a zahodí se ta novější (log `still waiting for upload, dropping history of boot …`). Starší data mají přednost, novější o nic nepřijdou, pokud je server už má.
+3. `CloudUploader` pošle **nejstarší** historii z fronty (`prev_history`) jako `"prev"`, v jednom nahrání jen jednu. Po potvrzení serverem ji `dropPrevious()` smaže a další se posune na začátek. Dokud je ve frontě co posílat, `morePending()` vrací `true` a další nahrání je hned v příštím cyklu; nakonec jde aktuální historie uzlu.
+4. Když je fronta plná (uzel se restartoval potřetí dřív, než se nahrály dvě čekající historie: tři restarty v jednom nebo dvou 10min cyklech, nebo nahrání delší dobu selhává), čekající starší historie se **nepřepíšou** a zahodí se ta nejnovější (log `older histories still waiting for upload …, dropping history of boot …`). Starší data mají přednost, novější o nic nepřijdou, pokud je server už má.
+
+Příklad: uzel se restartuje dvakrát za sebou (boot A → B → C) a mezi tím se nenahrávalo. Fronta je `[A, B]`. Cyklus 1 pošle `A`, cyklus 2 `B`, cyklus 3 aktuální historii `C`. Na serveru skončí všechny tři běhy.
 
 Spouští se jen na nově zjištěný restart, ne na pouhou existenci `prev`: kdyby server `prev` opakovaně odmítal, panel by jinak nahrával každý cyklus a vybíjel baterii.
 
@@ -158,12 +162,14 @@ Aby panel po probuzení nestahoval celou historii znovu, ukládá se do NVS v na
 |---|---|---|
 | `n1_state` až `n3_state` | `boot_id`, `have_seq`, historie, čas posledního rozšíření historie, MAC uzlu a verze formátu (316 B; verze 1 bez času, 312 B, se načte taky) | na konci `sync()`, jen když se stav uzlu změnil |
 | `n1_req` až `n3_req` | `request_id` | před každým odesláním `REQ` |
-| `n1_prev` až `n3_prev` | historie předchozího běhu uzlu (`boot_id`, sloty, kdy ji panel naposledy viděl, MAC), 312 B | po restartu uzlu; smaže se po potvrzení serverem |
+| `n1_prev0`, `n1_prev1` až `n3_prev0`, `n3_prev1` | fronta historií předchozích běhů uzlu, `prev0` = nejstarší (`boot_id`, sloty, kdy ji panel naposledy viděl, MAC, verze `PREV_VERSION` = 2), každá 312 B | po restartu uzlu a po potvrzení serverem; prázdná pozice se smaže |
+| `n1_prev` až `n3_prev` | starý formát (verze 1, jen jedna historie) | už se nezapisuje: po aktualizaci firmwaru se při startu převezme na začátek fronty a při dalším zápisu fronty smaže |
 
 - `request_id` se ukládá proto, že na zopakované `req_id` uzel podle specifikace odpoví stejně jako minule.
 - Stav se čte jen při prvním `begin()` objektu. Potom platí kopie v RAM.
 - Uložený stav se ignoruje, když nesedí velikost, verze (`STATE_VERSION`) nebo MAC uzlu, nebo si údaje o historii odporují.
-- Po restartu uzlu (jiný `boot_id`) se jeho historie přesune do `n<id>_prev` a nová se stáhne od začátku. `CloudUploader` starou historii nahraje jako `"prev"` (hned v tomto cyklu) a po potvrzení serverem se smaže (`dropPrevious()`). Kdyby se uzel restartoval znovu dřív, než se nahraje, čekající historie zůstane a zahodí se ta novější (viz [Restart uzlu](#restart-uzlu)).
+- Po restartu uzlu (jiný `boot_id`) se jeho historie zařadí do fronty `n<id>_prev0/1` a nová se stáhne od začátku. `CloudUploader` historie z fronty nahraje jako `"prev"` (první hned v tomto cyklu, další v následujících) a po potvrzení serverem se smažou (`dropPrevious()`). Při plné frontě se zahodí nejnovější historie (viz [Restart uzlu](#restart-uzlu)).
+- Fronta se zapisuje po pozicích od nejstarší. Kdyby zápis přerušil výpadek napájení, zůstane v NVS nanejvýš stejná historie dvakrát; při načtení se duplicita vynechá a fronta se uloží znovu. Neplatná pozice (MAC, verze, velikost) se ignoruje.
 - Vymazat stav jde přes `pio run -t erase`, po kterém je potřeba firmware znovu nahrát. Samotnou historii obnoví i `sync()` s `LET_F_FULL_RESYNC`.
 - Opotřebení flash: při probuzení jednou za 10 minut vychází hrubý odhad na desítky let.
 
@@ -171,7 +177,7 @@ Aby panel po probuzení nestahoval celou historii znovu, ukládá se do NVS v na
 
 - **Jen jedna aktivní instance.**
 - **Není thread-safe.** `begin()`, `sync()` a `end()` volej z jednoho tasku.
-- **Zásobník:** objekt i `recv_data` deklaruj jako `static`. Samotný `sync()` si bere asi 1,1 kB a hlavní task má ve výchozím nastavení 3584 B.
+- **Zásobník:** objekt (asi 2,9 kB) i `recv_data` (asi 2 kB) deklaruj jako `static`. Samotný `sync()` si bere asi 1,1 kB a hlavní task má ve výchozím nastavení 3584 B.
 - **Historie z NVS může být stará**, třeba po delším vypnutí panelu. Za aktuální ji považuj jen při `history_valid`.
 - **NVS:** pokud `nvs_flash_init()` hlásí plný oddíl nebo jinou verzi, `begin()` ho **smaže**, včetně dat jiných částí aplikace. Stav uzlů se pak stáhne znovu.
 - `end()` ponechává inicializované NVS, `esp_netif` a výchozí event loop, protože jsou sdílené.
@@ -232,8 +238,8 @@ if (plan.due()) {
 | `CloudUploader::configured()` | `true`, když `secrets.h` má SSID i URL. |
 | `CloudUploader::language()` | Jazyk panelu z NVS (poslední `"lang"` ze serveru), bez uložené hodnoty `Lang::Cs`. |
 | `upload(rx, synced, panel, nodeMask)` | Sestaví dávku, připojí Wi-Fi, pošle ji a zpracuje odpověď (ack, hodiny, jazyk). Vrací `Result`. |
-| `previousConfirmed(idx)` | Po `upload()`: server má celou historii předchozího běhu uzlu, aplikace zavolá `EspNowManager::dropPrevious()`. |
-| `morePending()` | Po `upload()`: místo aktuální historie některého uzlu šla `"prev"`, aktuální čeká. |
+| `previousConfirmed(idx)` | Po `upload()`: server má celou nejstarší historii předchozího běhu uzlu (`prev_history`), aplikace zavolá `EspNowManager::dropPrevious()`. |
+| `morePending()` | Po `upload()`: místo aktuální historie některého uzlu šla `"prev"`, nebo ve frontě předchozích běhů čeká další. Aktuální historie (a zbytek fronty) čeká na příští cyklus. |
 | `lastHttpStatus()`, `lastServerUnix()` | Pro log a ladění. |
 | `resultName(result)` | Text výsledku pro log. |
 | `UploadSchedule::tick()`, `due()`, `nodeMask()`, `onResult()` | Plánování, viz výše a tabulka níže. |
@@ -257,7 +263,7 @@ if (plan.due()) {
 | `TooLarge` | 413, nebo se dávka nevešla do bufferu | další cykly po jednom uzlu |
 | `NotConfigured` | prázdné údaje v `secrets.h` | za běžný interval |
 
-Mimo `onResult()` řeší aplikace (`main.cpp`) ještě tři věci: po resetu (ne po deep sleepu) je `UploadSchedule` nulová, takže se nahrává hned; po zjištěném restartu uzlu (`recv_data::restarted`) zavolá `expedite()` před `tick()`, takže se nahrává v tomto cyklu; a když `morePending()` vrátí `true` (posílala se historie `"prev"`), zavolá `expedite()` po nahrání, takže další je v příštím cyklu. Úplný seznam případů, kdy panel nahrává dřív než za 6 h, je v [README panelu](../../README.md#kdy-nahrávat).
+Mimo `onResult()` řeší aplikace (`main.cpp`) ještě tři věci: po resetu (ne po deep sleepu) je `UploadSchedule` nulová, takže se nahrává hned; po zjištěném restartu uzlu (`recv_data::restarted`) zavolá `expedite()` před `tick()`, takže se nahrává v tomto cyklu; a když `morePending()` vrátí `true` (posílala se historie `"prev"` nebo ve frontě čeká další), zavolá `expedite()` po nahrání, takže další je v příštím cyklu. Fronta dvou předchozích běhů se tak vyprázdní ve dvou cyklech po sobě a aktuální historie jde ve třetím. Úplný seznam případů, kdy panel nahrává dřív než za 6 h, je v [README panelu](../../README.md#kdy-nahrávat).
 
 Za cyklus proběhne nejvýš jeden pokus. Timeouty: připojení k Wi-Fi 10 s, každá HTTP operace 10 s.
 

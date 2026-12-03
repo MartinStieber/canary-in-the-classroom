@@ -187,9 +187,7 @@ esp_err_t EspNowManager::sync(recv_data &data, const uint8_t flags)
         data.history_valid[idx] = false;
         data.restarted[idx] = false;
         data.history[idx] = node.history;
-        data.prev_history[idx] = node.prev;
-        data.prev_boot_id[idx] = node.prev_boot_id;
-        data.prev_hist_unix[idx] = node.prev_hist_unix;
+        exportPrevious(node, data);
     }
 
     // Postupná synchronizace všech uzlů
@@ -337,38 +335,40 @@ esp_err_t EspNowManager::sync(recv_data &data, const uint8_t flags)
                         }
 
                         // Historii starého běhu nezahodit: panel ji možná ještě
-                        // nenahrál. Nahraje se jako "prev" a smaže až po potvrzení
-                        // serverem (dropPrevious()). Aplikace podle restarted
-                        // nahraje hned v tomto cyklu, takže "prev" se obvykle
-                        // uvolní dřív, než se uzel restartuje znovu.
+                        // nenahrál. Zařadí se na konec fronty předchozích běhů,
+                        // nahraje se jako "prev" (nejstarší první, jedna za
+                        // nahrání) a smaže až po potvrzení serverem
+                        // (dropPrevious()). Aplikace podle restarted nahraje hned
+                        // v tomto cyklu, takže fronta se obvykle vyprázdní dřív,
+                        // než se uzel restartuje znovu.
                         if (node.boot_id != 0 && node.history.count != 0)
                         {
                             data.restarted[idx] = true;
 
-                            if (node.prev.count != 0)
+                            if (node.prev_count >= PREV_QUEUE)
                             {
-                                // Na uzel je jen jeden "prev". Starší data mají
-                                // přednost: už čekající historii nepřepisovat,
-                                // zahodit tu novější (nemá kam).
-                                ESP_LOGW(TAG, "Node %d: history of boot %08" PRIX32 " still waiting for upload, "
+                                // Fronta je plná. Starší data mají přednost:
+                                // čekající historie nepřepisovat, zahodit tu
+                                // nejnovější (nemá kam).
+                                ESP_LOGW(TAG, "Node %d: %u older histories still waiting for upload (oldest boot %08" PRIX32 "), "
                                               "dropping history of boot %08" PRIX32 " (%u slots, lost unless already uploaded)",
-                                         node.node_id, node.prev_boot_id, node.boot_id,
+                                         node.node_id, static_cast<unsigned>(node.prev_count),
+                                         node.prev[0].boot_id, node.boot_id,
                                          static_cast<unsigned>(node.history.count));
                             }
                             else
                             {
                                 ESP_LOGI(TAG, "Node %d: keeping %u slots of boot %08" PRIX32
-                                              " until the server confirms them",
+                                              " until the server confirms them (%u in queue)",
                                          node.node_id, static_cast<unsigned>(node.history.count),
-                                         node.boot_id);
-                                node.prev = node.history;
-                                node.prev_boot_id = node.boot_id;
-                                node.prev_hist_unix = node.hist_unix;
+                                         node.boot_id, static_cast<unsigned>(node.prev_count + 1));
+                                prev_entry &slot = node.prev[node.prev_count++];
+                                slot.history = node.history;
+                                slot.boot_id = node.boot_id;
+                                slot.hist_unix = node.hist_unix;
                                 node.prev_dirty = true;
 
-                                data.prev_history[idx] = node.prev;
-                                data.prev_boot_id[idx] = node.prev_boot_id;
-                                data.prev_hist_unix[idx] = node.prev_hist_unix;
+                                exportPrevious(node, data);
                             }
                         }
 
@@ -868,41 +868,97 @@ void EspNowManager::loadState()
     // Historie předchozích běhů uzlů, které server ještě nepotvrdil
     for (auto &node : nodes)
     {
-        char key[NVS_KEY_NAME_MAX_SIZE];
-        snprintf(key, sizeof(key), "n%u_prev", static_cast<unsigned>(node.node_id));
-
-        static stored_prev prev; // static: hlavní task má malý zásobník
-        prev = {};
-        size_t size = sizeof(prev);
-        err = nvs_get_blob(handle, key, &prev, &size);
-
-        if (err == ESP_ERR_NVS_NOT_FOUND)
-        {
-            continue;
-        }
-        if (err != ESP_OK || !isPrevValid(prev, size, node))
-        {
-            ESP_LOGW(TAG, "Ignoring invalid saved previous history of node %d", node.node_id);
-            continue;
-        }
-
-        node.prev.first_seq = prev.first_seq;
-        node.prev.count = prev.count;
-        memcpy(node.prev.co2_avg, prev.co2_avg, sizeof(node.prev.co2_avg));
-        node.prev_boot_id = prev.boot_id;
-        node.prev_hist_unix = prev.hist_unix;
-
-        ESP_LOGI(TAG, "Node %d: %u slots of boot %08" PRIX32 " waiting for upload",
-                 node.node_id, static_cast<unsigned>(node.prev.count), node.prev_boot_id);
+        loadPrevious(handle, node);
     }
 
     nvs_close(handle);
 }
 
-bool EspNowManager::isPrevValid(const stored_prev &prev, size_t size, const node &target)
+void EspNowManager::loadPrevious(nvs_handle_t handle, node &target)
+{
+    static stored_prev prev; // static: hlavní task má malý zásobník
+    char key[NVS_KEY_NAME_MAX_SIZE];
+
+    // Od nejstarší: nejdřív starý jediný klíč n<id>_prev (verze 1, zbyde po
+    // aktualizaci firmwaru; savePrevious() ho pak smaže), potom fronta n<id>_prev0/1
+    for (size_t k = 0; k <= PREV_QUEUE; k++)
+    {
+        const bool legacy = k == 0;
+        if (legacy)
+        {
+            snprintf(key, sizeof(key), "n%u_prev", static_cast<unsigned>(target.node_id));
+        }
+        else
+        {
+            snprintf(key, sizeof(key), "n%u_prev%u", static_cast<unsigned>(target.node_id),
+                     static_cast<unsigned>(k - 1));
+        }
+
+        prev = {};
+        size_t size = sizeof(prev);
+        const esp_err_t err = nvs_get_blob(handle, key, &prev, &size);
+
+        if (err == ESP_ERR_NVS_NOT_FOUND)
+        {
+            continue;
+        }
+        if (err != ESP_OK)
+        {
+            ESP_LOGW(TAG, "Failed to load previous history of node %d (%s): %s",
+                     target.node_id, key, esp_err_to_name(err));
+            continue;
+        }
+        if (!isPrevValid(prev, size, target, legacy ? 1 : PREV_VERSION))
+        {
+            // Smaže ji příští zápis fronty (jinak by se hlásila v každém cyklu)
+            ESP_LOGW(TAG, "Ignoring invalid saved previous history of node %d (%s)", target.node_id, key);
+            target.prev_dirty = true;
+            continue;
+        }
+
+        // Starý klíč přepsat do fronty; položka na jiné pozici, než byla
+        // uložená, nebo duplicitní (zápis fronty přerušený výpadkem
+        // napájení, viz savePrevious()) = uložit frontu znovu
+        if (legacy || target.prev_count != k - 1)
+        {
+            target.prev_dirty = true;
+        }
+
+        bool duplicate = false;
+        for (size_t i = 0; i < target.prev_count; i++)
+        {
+            duplicate = duplicate || target.prev[i].boot_id == prev.boot_id;
+        }
+        if (duplicate)
+        {
+            target.prev_dirty = true;
+            continue;
+        }
+        if (target.prev_count >= PREV_QUEUE)
+        {
+            ESP_LOGW(TAG, "Node %d: previous history queue full, dropping saved history of boot %08" PRIX32,
+                     target.node_id, prev.boot_id);
+            target.prev_dirty = true;
+            continue;
+        }
+
+        prev_entry &slot = target.prev[target.prev_count++];
+        slot.history.first_seq = prev.first_seq;
+        slot.history.count = prev.count;
+        memcpy(slot.history.co2_avg, prev.co2_avg, sizeof(slot.history.co2_avg));
+        slot.boot_id = prev.boot_id;
+        slot.hist_unix = prev.hist_unix;
+
+        ESP_LOGI(TAG, "Node %d: %u slots of boot %08" PRIX32 " waiting for upload",
+                 target.node_id, static_cast<unsigned>(slot.history.count), slot.boot_id);
+    }
+}
+
+bool EspNowManager::isPrevValid(const stored_prev &prev, size_t size, const node &target,
+                                uint32_t version)
 {
     return size == sizeof(prev) &&
-           prev.version == PREV_VERSION &&
+           prev.version == version &&
            memcmp(prev.mac, target.mac, sizeof(prev.mac)) == 0 &&
            prev.boot_id != 0 &&
            prev.first_seq != 0 &&
@@ -997,33 +1053,52 @@ void EspNowManager::saveState()
 void EspNowManager::savePrevious(node &target)
 {
     char key[NVS_KEY_NAME_MAX_SIZE];
-    snprintf(key, sizeof(key), "n%u_prev", static_cast<unsigned>(target.node_id));
 
     nvs_handle_t handle = 0;
     esp_err_t err = nvs_open(NVS_NAMESPACE, NVS_READWRITE, &handle);
 
     if (err == ESP_OK)
     {
-        if (target.prev.count == 0)
+        // Po pozicích od nejstarší, prázdné pozice smazat. Při výpadku napájení
+        // uprostřed (např. posun fronty po potvrzení: prev0 = B, pak smazat
+        // prev1 = B) zůstane nanejvýš duplicitní položka, loadPrevious() ji vynechá.
+        for (size_t k = 0; err == ESP_OK && k < PREV_QUEUE; k++)
         {
+            snprintf(key, sizeof(key), "n%u_prev%u", static_cast<unsigned>(target.node_id),
+                     static_cast<unsigned>(k));
+
+            if (k >= target.prev_count)
+            {
+                err = nvs_erase_key(handle, key);
+                if (err == ESP_ERR_NVS_NOT_FOUND)
+                {
+                    err = ESP_OK;
+                }
+                continue;
+            }
+
+            const prev_entry &entry = target.prev[k];
+            static stored_prev prev; // static: hlavní task má malý zásobník
+            prev = {};
+            prev.version = PREV_VERSION;
+            prev.boot_id = entry.boot_id;
+            prev.first_seq = entry.history.first_seq;
+            prev.hist_unix = entry.hist_unix;
+            prev.count = entry.history.count;
+            memcpy(prev.mac, target.mac, sizeof(prev.mac));
+            memcpy(prev.co2_avg, entry.history.co2_avg, sizeof(prev.co2_avg));
+            err = nvs_set_blob(handle, key, &prev, sizeof(prev));
+        }
+
+        // Starý klíč z PREV_VERSION 1; jeho obsah už je ve frontě (loadPrevious())
+        if (err == ESP_OK)
+        {
+            snprintf(key, sizeof(key), "n%u_prev", static_cast<unsigned>(target.node_id));
             err = nvs_erase_key(handle, key);
             if (err == ESP_ERR_NVS_NOT_FOUND)
             {
                 err = ESP_OK;
             }
-        }
-        else
-        {
-            static stored_prev prev; // static: hlavní task má malý zásobník
-            prev = {};
-            prev.version = PREV_VERSION;
-            prev.boot_id = target.prev_boot_id;
-            prev.first_seq = target.prev.first_seq;
-            prev.hist_unix = target.prev_hist_unix;
-            prev.count = target.prev.count;
-            memcpy(prev.mac, target.mac, sizeof(prev.mac));
-            memcpy(prev.co2_avg, target.prev.co2_avg, sizeof(prev.co2_avg));
-            err = nvs_set_blob(handle, key, &prev, sizeof(prev));
         }
 
         if (err == ESP_OK)
@@ -1046,24 +1121,51 @@ void EspNowManager::savePrevious(node &target)
 
 void EspNowManager::dropPrevious(uint8_t node_id, uint32_t boot_id)
 {
-    if (node_id < 1 || node_id > NODE_COUNT)
+    if (node_id < 1 || node_id > NODE_COUNT || boot_id == 0)
     {
         return;
     }
 
     node &target = nodes[node_id - 1];
-    if (target.prev.count == 0 || target.prev_boot_id != boot_id)
+    for (size_t i = 0; i < target.prev_count; i++)
     {
+        if (target.prev[i].boot_id != boot_id)
+        {
+            continue;
+        }
+
+        // Zbytek fronty posunout dopředu (nejstarší zůstává první)
+        for (size_t j = i + 1; j < target.prev_count; j++)
+        {
+            target.prev[j - 1] = target.prev[j];
+        }
+        target.prev[--target.prev_count] = {};
+        target.prev_dirty = true;
+
+        ESP_LOGI(TAG, "Node %d: history of boot %08" PRIX32 " confirmed by server, dropping it (%u still waiting)",
+                 target.node_id, boot_id, static_cast<unsigned>(target.prev_count));
+        savePrevious(target);
         return;
     }
+}
 
-    ESP_LOGI(TAG, "Node %d: history of boot %08" PRIX32 " confirmed by server, dropping it",
-             target.node_id, boot_id);
-    target.prev = {};
-    target.prev_boot_id = 0;
-    target.prev_hist_unix = 0;
-    target.prev_dirty = true;
-    savePrevious(target);
+void EspNowManager::exportPrevious(const node &source, recv_data &data)
+{
+    const size_t idx = source.node_id - 1;
+
+    if (source.prev_count == 0)
+    {
+        data.prev_history[idx] = {};
+        data.prev_boot_id[idx] = 0;
+        data.prev_hist_unix[idx] = 0;
+    }
+    else
+    {
+        data.prev_history[idx] = source.prev[0].history;
+        data.prev_boot_id[idx] = source.prev[0].boot_id;
+        data.prev_hist_unix[idx] = source.prev[0].hist_unix;
+    }
+    data.prev_queued[idx] = source.prev_count;
 }
 
 void EspNowManager::saveRequestId(const node &target)
