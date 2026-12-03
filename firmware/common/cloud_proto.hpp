@@ -23,6 +23,7 @@
  *                ["reset_reason": "deepsleep"] },
  *     "nodes": [
  *       { "node_id": 1, "boot_id": "A1B2C3D4", "rssi": -61, "err": 0,
+ *         ["uptime_s": 86400,] ["reset_reason": "panic",]
  *         "last": { "co2": 1234, "t_x100": 2345, "rh_x100": 4567,
  *                   "d15": 180, "age_s": 3 },
  *         ["hist": { "first_seq": 501, "co2": [1180, 1210, 1254] }] },
@@ -36,6 +37,11 @@
  *     U uzlu, který odpověděl, "online" chybí.
  *   - "boot_id" je RESP.boot_id jako přesně CLOUD_BOOT_ID_HEX_LEN hex znaků.
  *   - "err" = RESP.err_flags (LET_E_* / LET_I_*).
+ *   - "uptime_s" = RESP.uptime_s (sekundy od startu uzlu, tj. od začátku
+ *     běhu boot_id). Server z něj dopočítá čas startu: received - uptime_s.
+ *     Chybí u starších panelů.
+ *   - "reset_reason" (u uzlu) = RESP.reset_reason jako text, stejné názvy
+ *     jako u panelu (CLOUD_RST_*). Chybí, když ho uzel neposlal (0).
  *   - "last" má jednotky jako RESP (t_x100, rh_x100), "d15" = co2_delta_15m.
  *   - "hist.co2" jsou 10min průměry za sebou od "first_seq", nejstarší první,
  *     0 = slot bez platného měření. Nejvýš CLOUD_HIST_MAX hodnot.
@@ -51,7 +57,7 @@
  *     už uložené sloty stejného boot_id; když žádné nejsou, jako u "hist",
  *     jen s "teď" posunutým o "age_s". "ack" uzlu pak potvrzuje "prev"
  *     (má boot_id z "prev").
- *   - Řetězce ("fw", "reset_reason") jen [A-Za-z0-9 ._+-],
+ *   - Řetězce ("fw", "reset_reason" panelu i uzlu) jen [A-Za-z0-9 ._+-],
  *     nejvýš CLOUD_STR_MAX_LEN znaků.
  *   - Neznámé klíče server ignoruje.
  *
@@ -132,6 +138,8 @@
 #define CLOUD_K_HIST         "hist"
 #define CLOUD_K_FIRST_SEQ    "first_seq"
 #define CLOUD_K_PREV         "prev"           // historie předchozího boot_id (viz výše), nepovinné
+#define CLOUD_K_UPTIME_S     "uptime_s"       // u uzlu: RESP.uptime_s, nepovinné
+// CLOUD_K_RESET_REASON se používá i u uzlu (RESP.reset_reason), nepovinné
 
 // ----------------------------------------------- klíče JSON: odpověď
 
@@ -148,6 +156,27 @@
 
 #define CLOUD_LANG_CS "cs"  // čeština (výchozí)
 #define CLOUD_LANG_EN "en"  // angličtina
+
+// ------------------------------------------ hodnoty CLOUD_K_RESET_REASON
+// Stejné pro panel (esp_reset_reason()) i uzly (RESP.reset_reason, LET_RST_*).
+// Server neznámé hodnoty přijme (jen ověří povolené znaky).
+
+#define CLOUD_RST_POWERON    "poweron"
+#define CLOUD_RST_EXTERNAL   "external"
+#define CLOUD_RST_SOFTWARE   "software"
+#define CLOUD_RST_PANIC      "panic"
+#define CLOUD_RST_INT_WDT    "int_wdt"
+#define CLOUD_RST_TASK_WDT   "task_wdt"
+#define CLOUD_RST_WDT        "wdt"
+#define CLOUD_RST_DEEPSLEEP  "deepsleep"
+#define CLOUD_RST_BROWNOUT   "brownout"
+#define CLOUD_RST_SDIO       "sdio"
+#define CLOUD_RST_USB        "usb"
+#define CLOUD_RST_JTAG       "jtag"
+#define CLOUD_RST_EFUSE      "efuse"
+#define CLOUD_RST_PWR_GLITCH "pwr_glitch"
+#define CLOUD_RST_CPU_LOCKUP "cpu_lockup"
+#define CLOUD_RST_OTHER      "other"
 
 // --------------------------------------------- hodnoty CLOUD_K_ERROR
 

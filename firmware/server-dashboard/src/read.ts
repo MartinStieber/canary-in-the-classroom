@@ -1,4 +1,4 @@
-// Čtecí endpointy pro dashboard a analýzu: /v1/summary, /v1/series, /v1/status, /v1/export.
+// Čtecí endpointy pro dashboard a analýzu: /v1/summary, /v1/series, /v1/status, /v1/boots, /v1/export.
 // Každý dotaz na samples filtruje (team, node_id, ts), aby šel přes index samples_ts
 // a nepočítal se do limitu přečtených řádků víc, než je potřeba.
 
@@ -135,6 +135,58 @@ export async function handleStatus(url: URL, env: Env): Promise<Response> {
     ).bind(cfg.dashboardTeam, from, to),
   ]);
   return json({ from, to, panel: panel?.results ?? [], nodes: nodes?.results ?? [] });
+}
+
+// -------------------------------------------------------------------- boots
+
+/**
+ * Starty uzlů (restarty) pro okno Diagnostika: GET /v1/boots?from=&to=&node=1,2
+ * Výchozí rozsah 90 dní. Řádek = jedno boot_id; ts = boot_ts, a když není
+ * známý, first_seen (ts_src pak "seen"). Navíc pro každý uzel poslední start
+ * PŘED rozsahem (before), aby šlo spočítat, jak dlouho běžel ten první.
+ * Tabulka je malá (restarty jsou vzácné), do rozpočtu čtení se nepočítá.
+ */
+export async function handleBoots(url: URL, env: Env): Promise<Response> {
+  const cfg = config(env);
+  const nodes = nodesParam(url);
+  if (!nodes) return fail(400, "bad_request", "node: 1 až " + P.MAX_NODES);
+  const { from, to } = range(url, 90 * DAY);
+
+  const cols = `node_id, boot_id, COALESCE(boot_ts, first_seen) AS ts,
+    CASE WHEN boot_ts IS NULL THEN 'seen' ELSE boot_ts_src END AS ts_src,
+    reset_reason, first_seen, last_seen`;
+  const inRange = env.DB.prepare(
+    `SELECT ${cols} FROM node_boots
+     WHERE team = ?1 AND node_id = ?2 AND COALESCE(boot_ts, first_seen) > ?3 AND COALESCE(boot_ts, first_seen) <= ?4
+     ORDER BY ts`,
+  );
+  const before = env.DB.prepare(
+    `SELECT ${cols} FROM node_boots
+     WHERE team = ?1 AND node_id = ?2 AND COALESCE(boot_ts, first_seen) <= ?3
+     ORDER BY ts DESC LIMIT 1`,
+  );
+  const results = await env.DB.batch(nodes.flatMap((id) => [
+    inRange.bind(cfg.dashboardTeam, id, from, to),
+    before.bind(cfg.dashboardTeam, id, from),
+  ]));
+
+  type Row = { node_id: number; boot_id: string; ts: number; ts_src: string; reset_reason: string | null; first_seen: number; last_seen: number };
+  const boots: Row[] = [];
+  const prior: Record<string, Row | null> = {};
+  nodes.forEach((id, i) => {
+    boots.push(...((results[2 * i]?.results ?? []) as Row[]));
+    prior[String(id)] = ((results[2 * i + 1]?.results ?? [])[0] as Row | undefined) ?? null;
+  });
+  boots.sort((a, b) => a.ts - b.ts || a.node_id - b.node_id);
+
+  return json({
+    server_unix: nowUnix(),
+    from,
+    to,
+    rooms: nodes.map((id) => ({ node_id: id, name: roomName(cfg, id) })),
+    before: prior,
+    boots,
+  });
 }
 
 // ------------------------------------------------------------------- export

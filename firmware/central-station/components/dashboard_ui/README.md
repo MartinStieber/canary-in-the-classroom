@@ -123,6 +123,14 @@ Metody pracující s displejem vracejí `esp_err_t`.
 
 `rssiDbm` je nepovinné; `dash::kRssiUnknown` (0) znamená „nezobrazovat“. `lastSeenUnix` je unixový čas (UTC), kdy uzel naposledy odpověděl; 0 nebo čas před rokem 2024 (nesynchronizované hodiny) znamená „neznámo“ a nic se nevypíše.
 
+### Kategorie učebny
+
+| Funkce / konstanta | Popis |
+|---|---|
+| `dash::categoryOf(room)` | Kategorie podle aktuálních dat (`Ok`, `Warn`, `Limit`, odpojeno, chyba čidla), stejné prahy jako barva dlaždice. Podle ní se kreslí. |
+| `dash::categoryWithHysteresis(room, shown)` | Kategorie s hysterezí vůči té, která je na displeji: do horšího pásma hned na prahu, do lepšího až `kCo2HysteresisPpm` (50 ppm) pod ním. Změna stavu uzlu se projeví vždy. Aplikace podle ní rozhoduje, jestli překreslit (`redrawReason()` v `main.cpp`). |
+| `kCo2WarnPpm`, `kCo2LimitPpm` | Prahy 1000 a 1500 ppm (stejné jako na webovém dashboardu). |
+
 Podrobnosti jsou v [`dashboard_ui.hpp`](include/dashboard_ui.hpp) a [`dashboard_data.hpp`](include/dashboard_data.hpp).
 
 ## Pravidla

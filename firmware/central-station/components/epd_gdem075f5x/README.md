@@ -195,6 +195,7 @@ epd_canvas_init(&canvas, fb, EPD_ROT_90);         // obsah bufferu se nemění
   `c->width` a `c->height` jsou 800 × 480 (`EPD_ROT_0/180`) nebo 480 × 800 (`EPD_ROT_90/270`).
 - Kreslit mimo plátno je bezpečné, vše se ořízne.
 - `epd_canvas_set_clip(c, x, y, w, h)` omezí kreslení na obdélník, `epd_canvas_reset_clip(c)` ho zruší.
+- `epd_canvas_set_rotation(c, rot)` změní rotaci za běhu. Ořez se zruší, už nakreslený obsah se neotočí.
 
 ### Barvy
 
@@ -241,6 +242,9 @@ int h = epd_text_height(&font, "Řádek 1\nŘádek 2");
 - `EPD_ALIGN_MIDDLE` v `epd_gfx_text_box` centruje výšku velkých písmen a číslic,
   takže čísla v dlaždicích sedí opticky uprostřed. Text se ořízne na box.
 - Baseline řádku je na `y + font->ascent`, další řádek o `font->line_height` níž.
+- Nízkoúrovňové funkce pro vlastní sazbu: `epd_utf8_next(&s)` přečte jeden znak UTF-8
+  a posune ukazatel (neplatné bajty = U+FFFD), `epd_font_glyph(&font, cp)` najde glyf
+  (NULL = font ho nemá), `epd_font_kern(&font, levý, pravý)` vrátí kerning páru v px.
 
 ### Dodávané fonty
 

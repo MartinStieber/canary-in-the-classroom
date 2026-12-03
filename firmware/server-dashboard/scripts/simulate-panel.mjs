@@ -48,7 +48,8 @@ const nodes = [];
 for (const id of [1, 2, 3]) {
   let n = state.nodes[id];
   if (!n || restart.has(id)) {
-    n = state.nodes[id] = { boot_id: hex(), hist: [], first_seq: 1, acked: 0, co2: 500 + id * 80 };
+    // Důvod startu jako RESP.reset_reason: první start = zapnutí, --restart = pád (pro okno Diagnostika)
+    n = state.nodes[id] = { boot_id: hex(), hist: [], first_seq: 1, acked: 0, co2: 500 + id * 80, reset: n ? "panic" : "poweron" };
     console.log(`uzel ${id}: nové boot_id ${n.boot_id}`);
   }
 
@@ -80,6 +81,8 @@ for (const id of [1, 2, 3]) {
     boot_id: n.boot_id,
     rssi: -55 - id * 7 - Math.round(Math.random() * 6),
     err: 0,
+    uptime_s: lastSeq * 600 + 120, // slot seq končí seq × 600 s po startu
+    ...(n.reset ? { reset_reason: n.reset } : {}),
     last: { co2: n.co2, t_x100: 2150 + id * 60, rh_x100: 4100 + id * 150, d15: n.co2 - prev, age_s: 4 },
     ...(unsent.length ? { hist: { first_seq: fromSeq, co2: unsent } } : {}),
   });

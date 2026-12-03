@@ -2,7 +2,7 @@ import { env, exports } from "cloudflare:workers";
 import { describe, expect, it } from "vitest";
 import { DAILY_READ_BUDGET } from "../src/budget";
 import { canRead, config } from "../src/http";
-import { lastSlotTime, prevLastSlotTime } from "../src/ingest";
+import { bootTimeFromSlots, lastSlotTime, prevLastSlotTime } from "../src/ingest";
 
 const BASE = "https://canary.test";
 const INGEST = { Authorization: "Bearer test-ingest", "Content-Type": "application/json" };
@@ -229,6 +229,8 @@ describe("chyby /v1/ingest", () => {
     }],
     ["prev bez boot_id", (p: Json) => (p.nodes[1].prev = { first_seq: 1, co2: [500] })],
     ["prev age_s záporné", (p: Json) => (p.nodes[1].prev = { boot_id: "9F00AA12", first_seq: 1, age_s: -1, co2: [500] })],
+    ["uptime_s záporné", (p: Json) => (p.nodes[0].uptime_s = -5)],
+    ["reset_reason uzlu se zakázaným znakem", (p: Json) => (p.nodes[0].reset_reason = "pan<ic")],
   ])("bad_schema: %s", async (_name, mutate) => {
     const p = payload();
     mutate(p);
@@ -268,7 +270,7 @@ describe("čtení", () => {
     expect(body.uploads.first).toBe(body.panel.received);
     expect(body.panel.battery_pct).toBe(78);
     expect(body.rooms).toHaveLength(3);
-    expect(body.rooms[0].name).toBe("Učebna 1");
+    expect(body.rooms[0].name).toBe("SE3.142");
     expect(body.rooms[0].status.co2).toBe(1234);
     expect(body.rooms[0].last_sample.co2).toBe(1254);
     expect(body.rooms[1].status.online).toBe(0);
@@ -404,5 +406,71 @@ describe("jazyk panelu", () => {
     ["není JSON", () => exports.default.fetch(`${BASE}/v1/settings`, { method: "PUT", headers: { Authorization: "Bearer test-admin" }, body: "{" }), 400],
   ])("PUT /v1/settings: %s", async (_name, run, status) => {
     expect((await run()).status).toBe(status);
+  });
+});
+
+describe("starty uzlů (diagnostika restartů)", () => {
+  const boots = () =>
+    env.DB.prepare("SELECT node_id, boot_id, boot_ts, boot_ts_src, reset_reason FROM node_boots ORDER BY node_id, boot_id").all<Json>();
+
+  it("čas startu z uptime_s a důvod restartu z uzlu", async () => {
+    const p = payload();
+    p.nodes[0].uptime_s = 7200;
+    p.nodes[0].reset_reason = "panic";
+    const body = (await (await post(p)).json()) as Json;
+    expect((await boots()).results).toEqual([
+      { node_id: 1, boot_id: "A1B2C3D4", boot_ts: body.server_unix - 7200, boot_ts_src: "uptime", reset_reason: "panic" },
+    ]);
+  });
+
+  it("bez uptime_s (starší panel) odhad ze slotů, důvod neznámý", async () => {
+    const body = (await (await post(payload())).json()) as Json;
+    const slot = Math.floor(body.server_unix / 600) * 600;
+    expect((await boots()).results).toEqual([
+      { node_id: 1, boot_id: "A1B2C3D4", boot_ts: slot - 503 * 600, boot_ts_src: "slots", reset_reason: null },
+    ]);
+    expect(bootTimeFromSlots(3, 10_000)).toBe(10_000 - 1800);
+  });
+
+  it("první čas z uptime se nepřepisuje, odhad ze slotů ho nenahradí; důvod zůstává", async () => {
+    const p = payload();
+    p.nodes[0].uptime_s = 7200;
+    p.nodes[0].reset_reason = "brownout";
+    const first = (await (await post(p)).json()) as Json;
+    const q = payload();
+    q.nodes[0].uptime_s = 1; // nesmysl, nesmí přepsat
+    delete q.nodes[0].reset_reason;
+    await post(q);
+    expect((await boots()).results[0]).toMatchObject({ boot_ts: first.server_unix - 7200, boot_ts_src: "uptime", reset_reason: "brownout" });
+  });
+
+  it("prev zapíše start předchozího běhu (odhad ze slotů)", async () => {
+    const p = payload();
+    p.nodes[1] = { node_id: 2, online: false, prev: { boot_id: "9F00AA12", first_seq: 1, age_s: 600, co2: [700, 710] } };
+    const body = (await (await post(p)).json()) as Json;
+    const last = Math.floor((body.server_unix - 600) / 600) * 600;
+    const row = (await boots()).results.find((r) => r.boot_id === "9F00AA12");
+    expect(row).toEqual({ node_id: 2, boot_id: "9F00AA12", boot_ts: last - 2 * 600, boot_ts_src: "slots", reset_reason: null });
+  });
+
+  it("GET /v1/boots vrací starty v rozsahu, seřazené, s názvy učeben a startem před rozsahem", async () => {
+    const t0 = 1_790_000_000;
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO node_boots VALUES (1, 2, 'AAAAAAAA', ?1, 'slots', NULL, ?1, ?1)").bind(t0 - 86400),
+      env.DB.prepare("INSERT INTO node_boots VALUES (1, 2, 'BBBBBBBB', ?1, 'uptime', 'panic', ?1, ?1)").bind(t0 + 100),
+      env.DB.prepare("INSERT INTO node_boots VALUES (1, 1, 'CCCCCCCC', NULL, NULL, NULL, ?1, ?1)").bind(t0 + 50),
+    ]);
+    const body = (await (await get(`/v1/boots?from=${t0}&to=${t0 + 3600}`)).json()) as Json;
+    expect(body.boots.map((b: Json) => [b.node_id, b.boot_id, b.ts, b.ts_src, b.reset_reason])).toEqual([
+      [1, "CCCCCCCC", t0 + 50, "seen", null],
+      [2, "BBBBBBBB", t0 + 100, "uptime", "panic"],
+    ]);
+    expect(body.before["2"]).toMatchObject({ boot_id: "AAAAAAAA", ts: t0 - 86400 });
+    expect(body.before["1"]).toBeNull();
+    expect(body.rooms[1]).toEqual({ node_id: 2, name: "SE3.146" });
+  });
+
+  it("GET /v1/boots odmítne neznámý uzel", async () => {
+    expect((await get("/v1/boots?node=9")).status).toBe(400);
   });
 });

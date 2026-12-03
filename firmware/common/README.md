@@ -9,7 +9,7 @@ Sdílené definice protokolů:
 |---|---|
 | [`let_proto.hpp`](let_proto.hpp) | Struktury zpráv a konstanty. Includují ho oba firmwary (`#include "let_proto.hpp"`), `static_assert` zastaví překlad, kdyby se změnila velikost struktur. |
 | [`cloud_proto.hpp`](cloud_proto.hpp) | Formát zpráv panel ↔ server: cesty, hlavičky, klíče JSON, limity, HTTP kódy. Includuje ho panel, server ho zrcadlí v `src/proto.ts`. |
-| `Specifikace zpráv ESP-NOW panel ↔ uzel.pdf` | Specifikace: význam polí, pravidla pro uzel, příklady zpráv po bajtech. V PDF se hlavička ještě jmenuje `let_proto.h` a chybí v ní `CHANNEL` a MAC adresy. |
+| `Specifikace zpráv ESP-NOW panel ↔ uzel.pdf` | Specifikace: význam polí, pravidla pro uzel, příklady zpráv po bajtech. V PDF se hlavička ještě jmenuje `let_proto.h`, chybí v ní `CHANNEL`, MAC adresy a `RESP.reset_reason` (tam ještě `reserved`). |
 
 Tento README shrnuje, jak si panel a uzel povídají. Formát zpráv určují `let_proto.hpp` a PDF.
 
@@ -29,9 +29,16 @@ Tento README shrnuje, jak si panel a uzel povídají. Formát zpráv určují `l
 
 ### MAC adresy
 
-V `let_proto.hpp` jsou jako `NODE_0_MAC` až `NODE_3_MAC`. `NODE_1_MAC` až `NODE_3_MAC` patří uzlům, `NODE_0_MAC` odpovídá `node_id` 0, tedy panelu.
+V `let_proto.hpp` jsou jako `PANEL_MAC` (panel, `node_id` 0) a `NODE_1_MAC` až `NODE_3_MAC` (uzly). Jsou to skutečné STA MAC desek:
 
-> **Před prvním testem:** současné hodnoty vypadají jako zástupné. Přečtěte skutečné MAC z desek (např. `esp_read_mac(mac, ESP_MAC_WIFI_STA)`) a doplňte je do hlavičky i do PDF.
+| `node_id` | Deska | MAC |
+|---|---|---|
+| 0 (panel) | ESPink v3.6 (ESP32-S3) | `A4:CB:8F:C3:C1:50` |
+| 1 | ESP32-D0WD-V3 (sensor-node) | `C4:DE:E2:5A:5C:9C` |
+| 2 | ESP32-D0WD-V3 (sensor-node) | `A8:42:E3:81:51:3C` |
+| 3 | ESP32-C3 (`c3-dummy-node`, simulovaná data) | `48:F6:EE:11:DC:FC` |
+
+Uzel si `node_id` určí podle své MAC. Při výměně desky přečtěte MAC (`esp_read_mac(mac, ESP_MAC_WIFI_STA)`, uzel ji vypíše i při startu) a opravte hlavičku.
 
 ## Průběh komunikace
 
@@ -98,7 +105,24 @@ Panel s `LET_F_FULL_RESYNC` vždy posílá i `LET_F_WANT_HIST`.
 | `err_flags` | viz níže; 0 = v pořádku |
 | `hist_last_seq` | číslo nejnovějšího uzavřeného 10min slotu; 0 = zatím žádný |
 | `hist_chunks` | počet následujících zpráv `HIST` (0 až 2) |
-| `reserved` | 0 |
+| `reset_reason` | proč uzel nastartoval (`LET_RST_*`, viz níže); 0 = neuvedeno. Dřív `reserved` (vždy 0). |
+
+| `reset_reason` | Konstanta | Význam |
+|---|---|---|
+| 0 | `LET_RST_UNKNOWN` | uzel důvod neposílá (starší firmware) nebo ho nezná |
+| 1 | `LET_RST_POWERON` | zapnutí napájení |
+| 2 | `LET_RST_EXT` | externí reset (tlačítko, pin EN) |
+| 3 | `LET_RST_SW` | softwarový restart (`esp_restart()`) |
+| 4 | `LET_RST_PANIC` | pád programu (panic, výjimka) |
+| 5–7 | `LET_RST_INT_WDT`, `LET_RST_TASK_WDT`, `LET_RST_WDT` | watchdog (přerušení, úlohy, jiný) |
+| 8 | `LET_RST_DEEPSLEEP` | probuzení z deep sleep |
+| 9 | `LET_RST_BROWNOUT` | pokles napájecího napětí |
+| 10–15 | `LET_RST_SDIO`, `LET_RST_USB`, `LET_RST_JTAG`, `LET_RST_EFUSE`, `LET_RST_PWR_GLITCH`, `LET_RST_CPU_LOCKUP` | reset přes SDIO, USB, JTAG; chyba eFuse; zákmit napájení; zaseknutí CPU |
+| 255 | `LET_RST_OTHER` | jiný důvod |
+
+Hodnoty se shodují s `esp_reset_reason_t` z ESP-IDF, uzel je ale převádí výslovně (`switch`), aby nezávisely na verzi ESP-IDF. Uzel důvod zjistí jednou při startu (`esp_reset_reason()`) a posílá ho v každém `RESP` stejný. Panel ho nekontroluje, jen předá na server.
+
+> **Kompatibilita:** změna nezvýšila `LET_VERSION`, velikost zpráv je stejná. Starší uzel posílá 0, nový panel to bere jako „neuvedeno“. Starší panel ale `RESP` s nenulovým posledním bajtem zahodí jako neplatný, proto **nejdřív nahrát nový firmware do panelu, potom do uzlů**.
 
 | Bit `err_flags` | Konstanta | Kdy ho uzel nastaví |
 |---|---|---|
@@ -181,7 +205,7 @@ Zprávu, která neprojde, zahodí:
 | Zpráva | Podmínky |
 |---|---|
 | všechny | MAC uzlu, `magic`, `version`, `team_id`, `node_id`, `req_id` aktuálního dotazu |
-| `RESP` | délka 38 B, `boot_id` ≠ 0, `hist_chunks` ≤ 2, `reserved` = 0 |
+| `RESP` | délka 38 B, `boot_id` ≠ 0, `hist_chunks` ≤ 2 (`reset_reason` se nekontroluje) |
 | `HIST` | délka `LET_HIST_LEN(count)`, `count` 1 až 100, `chunk_total` 1 až 2 a shodný s `hist_chunks`, `chunk_idx` < `chunk_total`, `boot_id` shodné s `RESP`, `first_seq` ≠ 0, `reserved` = 0 |
 
 Historii přijme, jen když dorazily všechny části, sloty na sebe **navazují bez mezer** a poslední z nich je `hist_last_seq`. Jinak si nechá starou a při dalším cyklu se zeptá se stejným `have_seq`.
@@ -190,7 +214,7 @@ Historii přijme, jen když dorazily všechny části, sloty na sebe **navazují
 
 | Situace | Co udělá panel |
 |---|---|
-| nové `boot_id` | zahodí historii uzlu a přijme novou |
+| nové `boot_id` | starou historii (pokud ji má) přesune do `prev` v NVS a ještě v tomto cyklu ji nahraje na server; novou stahuje od začátku. Podrobně v [README `espnow_manager`](../central-station/components/espnow_manager/README.md#restart-uzlu). |
 | uzel neodpoví ani na třetí pokus | označí ho za nedostupný a pokračuje dalším |
 | přišel `RESP`, ale ne celá historie | aktuální hodnoty použije, historii ne |
 | panel spal nebo se restartoval | pokračuje s `boot_id`, `have_seq` a historií z NVS |
@@ -202,7 +226,7 @@ Historii přijme, jen když dorazily všechny části, sloty na sebe **navazují
 - [ ] Uzel stihne `RESP` do 100 ms a mezi zprávami `HIST` nedělá delší pauzy.
 - [ ] Opakovaný `req_id` vrací stejnou odpověď.
 - [ ] Celá historie (2 zprávy) i přírůstek (1 zpráva).
-- [ ] Restart uzlu: nové `boot_id` a historie od začátku.
+- [ ] Restart uzlu: nové `boot_id` a historie od začátku, `reset_reason` odpovídá (reset tlačítkem = 2, odpojení napájení = 1).
 
 ## Změny protokolu
 
@@ -210,7 +234,7 @@ Obě strany musí používat stejnou verzi. Při změně formátu zvyš `LET_VER
 
 ## Protokol panel ↔ server
 
-Panel posílá `POST /v1/ingest` s JSON (stav panelu, poslední měření uzlů, nepotvrzené sloty historie) a dostane `ok`, `server_unix` a `ack`. Úplný formát s příkladem je v komentáři [`cloud_proto.hpp`](cloud_proto.hpp), podrobnosti a důvody v [README panelu](../central-station/README.md#struktury-zpráv).
+Panel posílá `POST /v1/ingest` s JSON (stav panelu, poslední měření uzlů včetně `uptime_s` a `reset_reason`, nepotvrzené sloty historie) a dostane `ok`, `server_unix` a `ack`. Úplný formát s příkladem je v komentáři [`cloud_proto.hpp`](cloud_proto.hpp), podrobnosti a důvody v [README panelu](../central-station/README.md#struktury-zpráv).
 
 - Verze `CLOUD_FORMAT_VERSION` je nezávislá na `LET_VERSION`.
 - Panel používá konstanty přímo (`cloud_payload.cpp`, `cloud_uploader.cpp`). Worker v TypeScriptu je zrcadlí v [`server-dashboard/src/proto.ts`](../server-dashboard/).

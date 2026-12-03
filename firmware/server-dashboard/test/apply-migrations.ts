@@ -9,5 +9,5 @@ await applyD1Migrations(env.DB, (env as unknown as { TEST_MIGRATIONS: Migrations
 
 // Každý test začíná s prázdnými tabulkami.
 beforeEach(async () => {
-  await env.DB.batch(["samples", "panel_status", "node_status", "panel_settings", "read_budget"].map((t) => env.DB.prepare(`DELETE FROM ${t}`)));
+  await env.DB.batch(["samples", "panel_status", "node_status", "panel_settings", "read_budget", "node_boots"].map((t) => env.DB.prepare(`DELETE FROM ${t}`)));
 });

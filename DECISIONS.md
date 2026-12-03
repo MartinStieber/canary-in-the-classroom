@@ -47,7 +47,7 @@ Uzly drží historii 24 h, takže mezi dvěma úspěšnými nahráními nesmí u
 | každých 12 až 24 h | ~106 dní | nejlevnější | zbývá málo času na opakování, při výpadku sítě hrozí ztráta dat z uzlu |
 
 **Návrh:** 6 h (`kUploadEveryCycles` = 36), ladit podle měření.
-**Implementováno:** 6 h. Dřív jen po resetu panelu (hned), po chybě (za 2, 4, 8 … cyklů), po restartu uzlu (aktuální historie v příštím cyklu) a po 413 (po jednom uzlu v příštích cyklech). Podrobně v [README panelu](firmware/central-station/README.md#kdy-nahrávat).
+**Implementováno:** 6 h. Dřív jen po resetu panelu (hned), po chybě (za 2, 4, 8 … cyklů), po restartu uzlu (historie starého běhu hned v tomto cyklu, aktuální v příštím) a po 413 (po jednom uzlu v příštích cyklech). Podrobně v [README panelu](firmware/central-station/README.md#kdy-nahrávat).
 **Rozhodnuto:** …
 
 ## 3. Zdroj času na panelu

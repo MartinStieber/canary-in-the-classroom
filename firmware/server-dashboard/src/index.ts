@@ -4,13 +4,14 @@
 import * as P from "./proto";
 import { canRead, config, fail, json } from "./http";
 import { handleIngest } from "./ingest";
-import { handleExport, handleSeries, handleStatus, handleSummary } from "./read";
+import { handleBoots, handleExport, handleSeries, handleStatus, handleSummary } from "./read";
 import { handleSettings } from "./settings";
 
 const READ_ROUTES: Record<string, (url: URL, env: Env) => Promise<Response>> = {
   "/v1/summary": (_url, env) => handleSummary(env),
   "/v1/series": handleSeries,
   "/v1/status": handleStatus,
+  "/v1/boots": handleBoots,
   [P.PATH_EXPORT]: handleExport,
 };
 

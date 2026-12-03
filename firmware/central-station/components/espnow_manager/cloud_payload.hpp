@@ -45,6 +45,8 @@ struct NodeReport
     uint32_t boot_id = 0;
     int8_t rssi = 0;
     uint16_t err = 0;          // RESP.err_flags
+    int64_t uptime_s = -1;     // RESP.uptime_s; < 0 = vynechat
+    const char *reset_reason = nullptr; // RESP.reset_reason jako text (resetReasonName); nullptr = vynechat
     uint16_t co2 = 0;
     int16_t t_x100 = 0;
     uint16_t rh_x100 = 0;
@@ -63,6 +65,13 @@ struct NodeReport
     uint16_t prev_count = 0;
     int64_t prev_age_s = -1;          // < 0 = neznámé, vynechat
 };
+
+/**
+ * Název důvodu startu uzlu (RESP.reset_reason, LET_RST_*) pro JSON
+ * (CLOUD_RST_*). LET_RST_UNKNOWN (0) vrátí nullptr (klíč se vynechá),
+ * neznámou hodnotu CLOUD_RST_OTHER.
+ */
+const char *resetReasonName(uint8_t letResetReason);
 
 /**
  * Sestaví tělo POST /v1/ingest.

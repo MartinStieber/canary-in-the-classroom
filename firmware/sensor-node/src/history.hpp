@@ -13,6 +13,8 @@ public:
     esp_err_t init();
 
     uint32_t boot_id() const { return boot_id_; }
+    // Proč uzel nastartoval (LET_RST_*), posílá se v RESP.reset_reason.
+    uint8_t reset_reason() const { return reset_reason_; }
     uint32_t hist_last_seq() const;
 
     // Called from the sensor polling loop
@@ -40,6 +42,7 @@ private:
 
     mutable SemaphoreHandle_t mutex_ = nullptr;
     uint32_t boot_id_ = 0;
+    uint8_t reset_reason_ = LET_RST_UNKNOWN;
 
     // Latest valid measurement
     scd41_reading_t last_valid_ = {0, 0, 0};

@@ -185,6 +185,7 @@ esp_err_t EspNowManager::sync(recv_data &data, const uint8_t flags)
 
         data.valid[idx] = false;
         data.history_valid[idx] = false;
+        data.restarted[idx] = false;
         data.history[idx] = node.history;
         data.prev_history[idx] = node.prev;
         data.prev_boot_id[idx] = node.prev_boot_id;
@@ -315,9 +316,10 @@ esp_err_t EspNowManager::sync(recv_data &data, const uint8_t flags)
 
                     memcpy(&resp, packet.data, sizeof(resp));
 
+                    // reset_reason (dřív reserved) se nekontroluje: neznámá
+                    // hodnota se nahraje jako "other"
                     if (resp.boot_id == 0 ||
-                        resp.hist_chunks > 2 ||
-                        resp.reserved != 0)
+                        resp.hist_chunks > 2)
                     {
                         ESP_LOGW(TAG, "Invalid RESP content from node %d",
                                  node.node_id);
@@ -329,30 +331,45 @@ esp_err_t EspNowManager::sync(recv_data &data, const uint8_t flags)
                     {
                         if (node.boot_id != 0)
                         {
-                            ESP_LOGI(TAG, "Node %d restarted, keeping old history until the server confirms it",
-                                     node.node_id);
+                            ESP_LOGI(TAG, "Node %d restarted (boot %08" PRIX32 " -> %08" PRIX32 ", reset reason %u)",
+                                     node.node_id, node.boot_id, resp.boot_id,
+                                     static_cast<unsigned>(resp.reset_reason));
                         }
 
                         // Historii starého běhu nezahodit: panel ji možná ještě
                         // nenahrál. Nahraje se jako "prev" a smaže až po potvrzení
-                        // serverem (dropPrevious()).
+                        // serverem (dropPrevious()). Aplikace podle restarted
+                        // nahraje hned v tomto cyklu, takže "prev" se obvykle
+                        // uvolní dřív, než se uzel restartuje znovu.
                         if (node.boot_id != 0 && node.history.count != 0)
                         {
+                            data.restarted[idx] = true;
+
                             if (node.prev.count != 0)
                             {
-                                ESP_LOGW(TAG, "Node %d: replacing unsent history of boot %08" PRIX32
-                                              " (%u slots lost)",
-                                         node.node_id, node.prev_boot_id,
-                                         static_cast<unsigned>(node.prev.count));
+                                // Na uzel je jen jeden "prev". Starší data mají
+                                // přednost: už čekající historii nepřepisovat,
+                                // zahodit tu novější (nemá kam).
+                                ESP_LOGW(TAG, "Node %d: history of boot %08" PRIX32 " still waiting for upload, "
+                                              "dropping history of boot %08" PRIX32 " (%u slots, lost unless already uploaded)",
+                                         node.node_id, node.prev_boot_id, node.boot_id,
+                                         static_cast<unsigned>(node.history.count));
                             }
-                            node.prev = node.history;
-                            node.prev_boot_id = node.boot_id;
-                            node.prev_hist_unix = node.hist_unix;
-                            node.prev_dirty = true;
+                            else
+                            {
+                                ESP_LOGI(TAG, "Node %d: keeping %u slots of boot %08" PRIX32
+                                              " until the server confirms them",
+                                         node.node_id, static_cast<unsigned>(node.history.count),
+                                         node.boot_id);
+                                node.prev = node.history;
+                                node.prev_boot_id = node.boot_id;
+                                node.prev_hist_unix = node.hist_unix;
+                                node.prev_dirty = true;
 
-                            data.prev_history[idx] = node.prev;
-                            data.prev_boot_id[idx] = node.prev_boot_id;
-                            data.prev_hist_unix[idx] = node.prev_hist_unix;
+                                data.prev_history[idx] = node.prev;
+                                data.prev_boot_id[idx] = node.prev_boot_id;
+                                data.prev_hist_unix[idx] = node.prev_hist_unix;
+                            }
                         }
 
                         node.boot_id = resp.boot_id;
@@ -373,6 +390,8 @@ esp_err_t EspNowManager::sync(recv_data &data, const uint8_t flags)
                     data.age_s[idx] = resp.age_s;
                     data.hist_last_seq[idx] = resp.hist_last_seq;
                     data.boot_id[idx] = resp.boot_id;
+                    data.uptime_s[idx] = resp.uptime_s;
+                    data.reset_reason[idx] = resp.reset_reason;
                     data.RSSI[idx] = packet.rssi;
 
                     data.valid[idx] = true;

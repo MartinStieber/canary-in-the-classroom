@@ -5,6 +5,7 @@ import { AirField } from "./air.js";
 import { Canary, canaryIcon } from "./canary.js";
 import { LineChart, sparkline } from "./chart.js";
 import { applyStatic, t } from "./i18n.js";
+import { initDiagnostics } from "./diagnostics.js";
 import { initSettings, panelLangFact, renderSettings } from "./settings.js";
 import { insights, points, roomStats, weekProfile, VENT_DROP_PPM } from "./stats.js";
 import {
@@ -1026,6 +1027,8 @@ initSettings({ onSaved: (summaryPatch) => {
   renderSettings(S.summary);
   renderSystem();
 } });
+
+initDiagnostics();
 
 captureTokenFromUrl();
 readUrl();

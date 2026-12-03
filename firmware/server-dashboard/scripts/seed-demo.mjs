@@ -53,6 +53,7 @@ const hex = () => Math.floor(rnd() * 0xfffffff + 0x10000000).toString(16).toUppe
 const samples = [];
 const stateAt = new Map(); // `${node}:${slotTs}` -> aktuální hodnoty pro node_status
 const boots = {};
+const bootRows = []; // node_boots: team, node_id, boot_id, boot_ts, boot_ts_src, reset_reason, first_seen, last_seen
 
 for (const room of ROOMS) {
   let c = OUTDOOR + 30;
@@ -64,6 +65,8 @@ for (const room of ROOMS) {
   const restartAt = room.id === 3 ? Math.floor((lastUpload - 9 * 86400) / 86400) * 86400 + 12 * 3600 : null;
   let restarted = false;
   let acc = 0, n = 0;
+  // Uzel běží už před začátkem dat (zapnutý ráno prvního dne)
+  bootRows.push([TEAM, room.id, boot, start - 3600, "uptime", "poweron", start, lastUpload]);
 
   for (let t = start; t <= lastUpload; t += 60) {
     const { weekend, min } = local(t);
@@ -84,6 +87,8 @@ for (const room of ROOMS) {
       boot = hex();
       seq = 0;
       t += 3 * 3600 - 60; // 3 h bez dat
+      bootRows.at(-1)[7] = restartAt;
+      bootRows.push([TEAM, room.id, boot, t + 60, "uptime", "poweron", t + 60, lastUpload]); // napájení se vrátilo
       acc = 0; n = 0;
       continue;
     }
@@ -145,7 +150,8 @@ function inserts(table, cols, rows, chunk = 400) {
 }
 
 console.log(`-- Ukázková data: ${DAYS} dní, ${samples.length} slotů, ${panels.length} nahrání. Vygenerováno ${new Date().toISOString()}.`);
-console.log("DELETE FROM samples; DELETE FROM panel_status; DELETE FROM node_status;");
+console.log("DELETE FROM samples; DELETE FROM panel_status; DELETE FROM node_status; DELETE FROM node_boots;");
 console.log(inserts("samples", "team,node_id,boot_id,seq,ts,co2", samples));
 console.log(inserts("panel_status", "received,team,battery_mv,battery_pct,exch_ok,exch_fail,cycle,fw,reset_reason,nodes_online,inserted,duplicates", panels));
 console.log(inserts("node_status", "received,team,node_id,boot_id,online,rssi,err,co2,t_x100,rh_x100,d15,age_s", nodeStatus));
+console.log(inserts("node_boots", "team,node_id,boot_id,boot_ts,boot_ts_src,reset_reason,first_seen,last_seen", bootRows));

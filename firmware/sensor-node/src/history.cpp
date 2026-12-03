@@ -5,9 +5,40 @@
 #include <cstdlib>
 #include <cstring>
 #include "esp_random.h"
+#include "esp_system.h"
+
+namespace {
+
+// esp_reset_reason() -> LET_RST_* (let_proto.hpp). Výslovně, aby hodnoty na
+// lince nezávisely na verzi ESP-IDF.
+uint8_t let_reset_reason(esp_reset_reason_t reason)
+{
+    switch (reason) {
+        case ESP_RST_UNKNOWN:    return LET_RST_UNKNOWN;
+        case ESP_RST_POWERON:    return LET_RST_POWERON;
+        case ESP_RST_EXT:        return LET_RST_EXT;
+        case ESP_RST_SW:         return LET_RST_SW;
+        case ESP_RST_PANIC:      return LET_RST_PANIC;
+        case ESP_RST_INT_WDT:    return LET_RST_INT_WDT;
+        case ESP_RST_TASK_WDT:   return LET_RST_TASK_WDT;
+        case ESP_RST_WDT:        return LET_RST_WDT;
+        case ESP_RST_DEEPSLEEP:  return LET_RST_DEEPSLEEP;
+        case ESP_RST_BROWNOUT:   return LET_RST_BROWNOUT;
+        case ESP_RST_SDIO:       return LET_RST_SDIO;
+        case ESP_RST_USB:        return LET_RST_USB;
+        case ESP_RST_JTAG:       return LET_RST_JTAG;
+        case ESP_RST_EFUSE:      return LET_RST_EFUSE;
+        case ESP_RST_PWR_GLITCH: return LET_RST_PWR_GLITCH;
+        case ESP_RST_CPU_LOCKUP: return LET_RST_CPU_LOCKUP;
+        default:                 return LET_RST_OTHER;
+    }
+}
+
+}  // namespace
 
 esp_err_t SensorHistory::init()
 {
+    reset_reason_ = let_reset_reason(esp_reset_reason());
     mutex_ = xSemaphoreCreateMutex();
     if (mutex_ == nullptr) {
         return ESP_ERR_NO_MEM;
@@ -189,7 +220,7 @@ void SensorHistory::build_reply(uint8_t node_id, const let_req_t &req, uint32_t 
     resp_out.age_s         = age_s;
     resp_out.err_flags     = err_flags;
     resp_out.hist_last_seq = hist_last_seq_;
-    resp_out.reserved      = 0;
+    resp_out.reset_reason  = reset_reason_;
 
     uint8_t chunks = 0;
     if ((req.flags & LET_F_WANT_HIST) && hist_last_seq_ > 0) {

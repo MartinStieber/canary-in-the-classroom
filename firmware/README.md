@@ -6,13 +6,20 @@
 |---|---|
 | `central-station/` | Firmware zobrazovacího panelu |
 | `sensor-node/` | Firmware čidlového uzlu |
+| `c3-dummy-node/` | Testovací uzel na ESP32-C3 se simulovanými daty (teď uzel 3) |
 | `server-dashboard/` | Server a dashboard (Cloudflare Worker + D1, TypeScript) |
 | `common/` | Sdílené protokoly: ESP-NOW (`let_proto.hpp`) a HTTP panel ↔ server (`cloud_proto.hpp`) |
 
 Lokální vygenerování (ze složky `firmware/`): `doxygen Doxyfile`, výstup je v `firmware/build/html/index.html`.
 
-| node |	(charakteristika) |	(Mac adresa) |
-| 1	| bez noh | C4:DE:E2:5A:5C:9C |
-| 2 | nohy | A8:42:E3:81:51:3C |
-| 3	| | |
+## Uzly
+
+| node | Deska (charakteristika) | MAC adresa | Učebna |
+|---|---|---|---|
+| 0 | panel ESPink v3.6 | A4:CB:8F:C3:C1:50 | |
+| 1 | ESP32, bez noh | C4:DE:E2:5A:5C:9C | SE3.142 |
+| 2 | ESP32, nohy | A8:42:E3:81:51:3C | SE3.146 |
+| 3 | ESP32-C3 (`c3-dummy-node`) | 48:F6:EE:11:DC:FC | SE3.147 |
+
+MAC adresy jsou v `common/let_proto.hpp`, názvy učeben v `central-station/src/main.cpp` (`kRoomNames`) a stejně ve `server-dashboard/wrangler.toml` (`ROOM_NAMES`).
 

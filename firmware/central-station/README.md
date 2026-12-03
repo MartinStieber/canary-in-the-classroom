@@ -30,7 +30,7 @@ Panel se budí každých **10 min** (`kCyclePeriodUs`, jeden slot historie uzlu)
    - od posledního překreslení uběhly **3 cykly (30 min)** (`kRedrawEveryCycles`).
    
    Jinak displej zůstane, jak je (e-paper obraz drží bez napájení). Každé překreslení je plné (12 až 20 s, bez ghostingu).
-5. **Nahrání na server**, když je na řadě (`UploadSchedule`): běžně každých 36 cyklů (6 h), jen při baterii aspoň 3,60 V. Dřív jen po resetu, po chybě, po restartu uzlu a po 413, úplný seznam v [Kdy nahrávat](#kdy-nahrávat). Wi-Fi se zapíná až po vypnutí displeje. Výjimka: dokud panel nemá platné hodiny (po zapnutí), nahrává **před** překreslením, aby čas ze serveru ukázal už v tomto cyklu.
+5. **Nahrání na server**, když je na řadě (`UploadSchedule`): běžně každých 36 cyklů (6 h), jen při baterii aspoň 3,60 V. Dřív jen po resetu, po chybě, po restartu uzlu (hned v cyklu, kdy ho panel zjistil) a po 413, úplný seznam v [Kdy nahrávat](#kdy-nahrávat). Wi-Fi se zapíná až po vypnutí displeje. Výjimka: dokud panel nemá platné hodiny (po zapnutí), nahrává **před** překreslením, aby čas ze serveru ukázal už v tomto cyklu.
 6. **Deep sleep** na zbytek 10minutové periody (délka cyklu se odečte, nejméně 30 s).
 
 Co z toho plyne:
@@ -55,13 +55,14 @@ Schéma zapojení viz `../../hardware/`.
 
 ---
 
-## Stav a TODO (k 2026-12-02)
+## Stav a TODO (k 2026-12-03)
 
 **Hotovo** (podle kódu v repu, na skutečném panelu s uzly zatím neověřeno): ovladač displeje, dashboard (cs/en), `EspNowManager` (REQ/RESP/HIST, až 3 pokusy, stav uzlů v NVS, historie předchozího běhu uzlu po jeho restartu), měření baterie s hysterezí, výzvou k nabití a zálohou bez kalibrace ADC, deep sleep s kompenzací délky cyklu, překreslování po 30 min nebo při změně, `CloudUploader` (Wi-Fi + HTTPS, `ack` v NVS, opakování po chybě), hodiny z `server_unix`.
 
 - [x] **Baterie, pin a dělič:** GPIO9 a poměr 1,769 ověřené podle schématu ESPink v3.6 (R20 1 M / R21 1,3 M). Zbývá kontrola multimetrem na skutečné desce.
-- [ ] **MAC adresy:** v `let_proto.hpp` jsou zástupné (`24:6F:28:00:00:0X`). Doplnit skutečné z desek.
-- [ ] **Názvy učeben:** `kRoomNames` v `main.cpp` je zástupné ("Učebna 1" až 3). Stejné doplnit do `ROOM_NAMES` na serveru.
+- [x] **MAC adresy:** skutečné MAC desek jsou v `let_proto.hpp` (tabulka v [README `common`](../common/README.md#mac-adresy)).
+- [x] **Názvy učeben:** `kRoomNames` v `main.cpp` (SE3.142, SE3.146, SE3.147), stejné jsou v `ROOM_NAMES` na serveru.
+- [x] **Restart uzlu:** historie předchozího běhu se nahraje hned v cyklu, kdy panel restart zjistil; čekající starší historii další restart nepřepíše. Důvod restartu uzlu (`RESP.reset_reason`) a jeho `uptime_s` jdou na server, dashboard je ukazuje v okně Diagnostika.
 - [x] **Čas:** hodiny drží RTC, srovnají se ze `server_unix` po každém úspěšném nahrání (varianta 2, `panel_clock`). Po zapnutí se nahrává hned v 1. cyklu, ještě před překreslením.
 - [x] **Strategie překreslování:** každý 3. cyklus (30 min) nebo dřív při změně kategorie, jazyka nebo hodin, viz [Jak funguje jeden cyklus](#jak-funguje-jeden-cyklus). Každé překreslení je plné, takže pravidlo "aspoň 1× za 24 h" je splněné. Co je na displeji, drží `s_shown` v RTC paměti.
 - [x] **Jazyk displeje (cs/en):** nastavuje se na webovém dashboardu, server ho posílá v odpovědi na ingest (`"lang"`), `CloudUploader` ho uloží do NVS (jen při změně) a `CloudUploader::language()` ho čte. Texty jsou v `dashboard_render.cpp` (`kStringsCs`, `kStringsEn`).
@@ -112,10 +113,11 @@ Dřív než za 36 cyklů se nahrává **jen** v těchto případech (všechny js
 |---|---|---|
 | Po jakémkoli resetu kromě probuzení z deep sleep (zapnutí, nahrání firmwaru, pád, watchdog, brownout) | hned v 1. cyklu | `UploadSchedule` je v RTC paměti a reset ji vynuluje. Panel navíc potřebuje čas ze serveru. |
 | Nahrání se nepovedlo (Wi-Fi, síť, timeout, 429, 5xx) | za 2, 4, 8, 16, 32 cyklů, nejvýš za 36 | `Retry`, počítadlo selhání v RTC |
+| Panel zjistil restart uzlu a měl historii jeho předchozího běhu (`recv_data::restarted`) | **v tomto cyklu** | historie starého běhu je už jen v NVS panelu (`"prev"`, jedna na uzel). Kdyby čekala ≤ 6 h, další restart uzlu by ji mohl připravit o místo. Neplatí po chybách sítě (běží pauza 2, 4, 8 … cyklů), `UploadSchedule::expedite()` v `main.cpp`. |
 | Za uzel se posílala historie jeho předchozího běhu (`"prev"`, po restartu uzlu) místo aktuální | v příštím cyklu | aktuální historie čeká (`morePending()`, `main.cpp`) |
 | Dávka se nevešla (413 nebo buffer) | v příštích cyklech po jednom uzlu (1, 2, 3), pak zase za 36 | `TooLarge` → `splitNode` |
 
-Typicky tedy po zapnutí panelu přijdou na server dvě nahrání 10 min po sobě (cyklus 1 a 2), když se mezitím restartoval některý uzel.
+Typicky tedy po restartu uzlu přijdou na server dvě nahrání 10 min po sobě: v cyklu, kdy ho panel zjistil (stará historie jako `"prev"`), a v dalším (aktuální historie). Stará historie by se ztratila jen při dvou restartech uzlu během jednoho 10min cyklu, nebo když nahrání selhává (pak čekající `"prev"` zůstane a zahodí se novější).
 - Orientační energie jednoho nahrání: `E = I × t`. Odhad 6 s při průměrných ~120 mA (**neměřeno**) = asi 0,2 mAh (rozsah 0,1–0,42 mAh), tedy asi 0,8 mAh za den při 4 nahráních. Skutečnou hodnotu změřit.
 - Nahrávat v každém cyklu se nevyplatí, viz "Energetická bilance".
 
@@ -192,6 +194,8 @@ Hlavičky: `Authorization: Bearer <INGEST_TOKEN>`, `Content-Type: application/js
       "boot_id": "A1B2C3D4",
       "rssi": -61,
       "err": 0,
+      "uptime_s": 86400,
+      "reset_reason": "panic",
       "last": { "co2": 1234, "t_x100": 2345, "rh_x100": 4567, "d15": 180, "age_s": 3 },
       "hist": { "first_seq": 501, "co2": [1180, 1210, 1254] }
     },
@@ -208,6 +212,9 @@ Hlavičky: `Authorization: Bearer <INGEST_TOKEN>`, `Content-Type: application/js
 | `nodes[].boot_id` | hex `RESP.boot_id`, 8 znaků |
 | `nodes[].rssi` | `recv_data.RSSI` [dBm] |
 | `nodes[].err` | `RESP.err_flags` |
+| `nodes[].uptime_s` | `RESP.uptime_s`, sekundy od startu uzlu. Server z něj spočítá čas startu (`received − uptime_s`). Nepovinné. |
+| `nodes[].reset_reason` | `RESP.reset_reason` jako text (`CLOUD_RST_*`: `poweron`, `panic`, `task_wdt`, `brownout` …), stejné názvy jako `panel.reset_reason`. Chybí, když ho uzel neposlal. |
+| `nodes[].prev` | historie předchozího běhu uzlu (`boot_id`, `first_seq`, `co2`, nepovinně `age_s`), kterou server ještě nepotvrdil. Nesmí být u téhož uzlu spolu s `hist`. |
 | `nodes[].last` | poslední měření, jen když uzel odpověděl (`recv_data.valid`). Jednotky jako v protokolu (`t_x100`, `rh_x100`, `d15` = `co2_delta_15m`). |
 | `nodes[].hist.first_seq` | `seq` první hodnoty v poli. Nejnovější je `first_seq + počet − 1` (`last_seq`). |
 | `nodes[].hist.co2` | 10min průměry [ppm] za sebou, `0` = slot bez platného měření (stejně jako v protokolu). Jen sloty, které ještě nejsou potvrzené (viz `ack`). |
@@ -266,7 +273,7 @@ CREATE TABLE node_status (
 );
 ```
 
-Čas `ts` ve `samples` se dopočítá při vkládání podle pravidla v kapitole o čase. Po restartu uzlu (nové `boot_id`) začíná nová řada. Kdy proběhl, je poznat podle mezery v časech.
+Čas `ts` ve `samples` se dopočítá při vkládání podle pravidla v kapitole o čase. Po restartu uzlu (nové `boot_id`) začíná nová řada. Kdy a proč restart proběhl, ukládá server do tabulky `node_boots` (čas startu z `uptime_s`, nebo odhadem ze slotů, a `reset_reason`), viz [README serveru](../server-dashboard/README.md#schéma-d1). Skutečné schéma je v `server-dashboard/migrations/`.
 
 ### Firmware panelu (implementováno)
 

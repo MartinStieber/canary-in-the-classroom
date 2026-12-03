@@ -240,7 +240,35 @@
         <button class="btn" type="submit" id="panel-lang-save" data-i18n="set.save">Uložit jazyk panelu</button>
         <p class="note settings-msg" id="panel-lang-msg" role="status"></p>
       </section>
+
+      <section class="settings-group" aria-labelledby="set-diag-h">
+        <h3 id="set-diag-h" data-i18n="set.diag">Diagnostika</h3>
+        <p class="note" data-i18n="set.diagNote">Kdy a proč se čidlové uzly restartovaly.</p>
+        <button class="btn btn-ghost" type="button" id="diag-open" data-i18n="set.diagOpen">Otevřít diagnostiku</button>
+      </section>
     </form>
+  </dialog>
+
+  <dialog class="settings diag" id="diag" aria-labelledby="diag-h">
+    <div class="settings-head">
+      <h2 id="diag-h" data-i18n="diag.heading">Diagnostika: restarty uzlů</h2>
+      <button class="icon-btn" type="button" id="diag-close" title="Zavřít" data-i18n-attr="title:set.close;aria-label:set.close">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.4 5 12 10.6 17.6 5 19 6.4 13.4 12l5.6 5.6-1.4 1.4-5.6-5.6L6.4 19 5 17.6 10.6 12 5 6.4z"/></svg>
+      </button>
+    </div>
+    <p class="note diag-lead" data-i18n="diag.lead">Každá značka je jeden start uzlu (nové boot_id). Důvod hlásí uzel sám po startu; čas je přesný, když ho server spočítal z doby běhu uzlu, jinak ±10 min.</p>
+    <div class="diag-toolbar">
+      <div class="seg seg-small" id="diag-range" role="radiogroup" aria-label="Rozsah" data-i18n-attr="aria-label:range.aria"></div>
+      <span class="note" id="diag-status" role="status"></span>
+    </div>
+    <div class="diag-summary" id="diag-summary"></div>
+    <div class="diag-chart">
+      <div id="diag-timeline"></div>
+      <div class="chart-tip diag-tip" id="diag-tip" role="status" aria-live="polite"></div>
+    </div>
+    <div class="diag-legend" id="diag-legend"></div>
+    <h3 class="card-title diag-table-title"><span data-i18n="diag.tableTitle">Všechny starty</span> <small class="muted" id="diag-count"></small></h3>
+    <div class="table-wrap table-scroll"><table class="stats" id="diag-table"></table></div>
   </dialog>
 </body>
 </html>

@@ -6,6 +6,7 @@
 #include "driver/gpio.h"
 #include "esp_log.h"
 #include "esp_mac.h"
+#include "esp_system.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -52,7 +53,9 @@ extern "C" void app_main(void)
 
     static SensorHistory history;
     ESP_ERROR_CHECK(history.init());
-    ESP_LOGI(TAG, "boot_id=0x%08lX", static_cast<unsigned long>(history.boot_id()));
+    ESP_LOGI(TAG, "boot_id=0x%08lX, reset reason %d (LET_RST_* %u)",
+             static_cast<unsigned long>(history.boot_id()), static_cast<int>(esp_reset_reason()),
+             static_cast<unsigned>(history.reset_reason()));
 
     static EspNowNode espnow;
     ESP_ERROR_CHECK(espnow.init(&history));

@@ -9,6 +9,11 @@
  * Tento soubor používají oba firmwary. Měňte ho jen po domluvě a přes pull
  * request. Při změně formátu zvyšte LET_VERSION a upravte i PDF.
  *
+ * Změny bez zvýšení LET_VERSION (velikost zpráv zůstává):
+ *   - RESP.reserved -> RESP.reset_reason (prosinec 2026). Starší uzel posílá 0,
+ *     což nový panel bere jako "neuvedeno". Starší panel ale RESP s nenulovým
+ *     bajtem zahodí, proto nejdřív nahrát nový firmware do panelu, pak do uzlů.
+ *
  * Shrnutí:
  *   - Iniciátorem je vždy panel. Uzel odpovídá jen na platný REQ.
  *   - panel --REQ-->  uzel
@@ -41,6 +46,31 @@ enum { LET_MSG_REQ = 0x01, LET_MSG_RESP = 0x02, LET_MSG_HIST = 0x03 };
 #define LET_E_OUT_OF_RANGE   (1u << 3)  // CO2 < 300 nebo > 5000 ppm
 #define LET_E_STALE          (1u << 4)  // age_s > 60
 #define LET_I_HIST_PARTIAL   (1u << 5)  // historie má méně než 144 slotů (informativní)
+
+// RESP reset_reason: proč uzel naposledy nastartoval (od tohoto startu běží
+// boot_id). Hodnoty odpovídají esp_reset_reason_t z ESP-IDF, uzel je ale
+// převádí výslovně (switch), aby nezávisely na verzi ESP-IDF.
+// Pole dřív bylo "reserved" (vždy 0), proto 0 = uzel důvod neposílá
+// (starší firmware) nebo ho nezná. Neznámou nenulovou hodnotu ber jako LET_RST_OTHER.
+enum {
+    LET_RST_UNKNOWN    = 0,   // neuvedeno / nezjištěno
+    LET_RST_POWERON    = 1,   // zapnutí napájení
+    LET_RST_EXT        = 2,   // externí reset (pin EN, tlačítko)
+    LET_RST_SW         = 3,   // softwarový restart (esp_restart)
+    LET_RST_PANIC      = 4,   // pád programu (panic, výjimka)
+    LET_RST_INT_WDT    = 5,   // watchdog přerušení
+    LET_RST_TASK_WDT   = 6,   // watchdog úlohy
+    LET_RST_WDT        = 7,   // jiný watchdog
+    LET_RST_DEEPSLEEP  = 8,   // probuzení z deep sleep
+    LET_RST_BROWNOUT   = 9,   // pokles napájecího napětí
+    LET_RST_SDIO       = 10,  // reset přes SDIO
+    LET_RST_USB        = 11,  // reset přes USB (periferie USB-JTAG/CDC)
+    LET_RST_JTAG       = 12,  // reset přes JTAG
+    LET_RST_EFUSE      = 13,  // chyba eFuse
+    LET_RST_PWR_GLITCH = 14,  // zákmit napájení
+    LET_RST_CPU_LOCKUP = 15,  // zaseknutí CPU
+    LET_RST_OTHER      = 255, // jiný důvod, který uzel nezná
+};
 
 #define LET_HIST_SLOTS   144  // 24 h po 10 min
 #define LET_HIST_PER_MSG 100
@@ -84,7 +114,7 @@ typedef struct __attribute__((packed)) {
     uint16_t err_flags;      // LET_E_* / LET_I_*, 0 = v pořádku
     uint32_t hist_last_seq;  // seq nejnovějšího uzavřeného 10min slotu; 0 = zatím žádný
     uint8_t  hist_chunks;    // počet zpráv HIST, které následují (0-2)
-    uint8_t  reserved;       // 0
+    uint8_t  reset_reason;   // LET_RST_*, proč uzel nastartoval; 0 = neuvedeno (dřív "reserved")
 } let_resp_t;
 
 // HIST: uzel -> panel (20 + 2*n B, max. 220 B).

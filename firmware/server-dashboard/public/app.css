@@ -422,6 +422,34 @@ body.loading #main-chart, body.loading #heatmap, body.loading .stats { opacity: 
 .settings .btn { margin-top: 12px; }
 .settings .btn:disabled { opacity: 0.45; cursor: default; }
 .settings-msg:empty { display: none; }
+.btn-ghost { background: transparent; color: var(--ink); box-shadow: inset 0 0 0 1px var(--line-strong); }
+.btn-ghost:hover { background: var(--surface-2); }
+
+/* Okno Diagnostika (restarty uzlů), otevírá se z Nastavení. */
+.diag { max-width: 860px; }
+.diag-lead { margin: 4px 0 14px; }
+.diag-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.diag-toolbar .note { margin: 0; }
+.diag-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; margin: 14px 0; }
+.diag-room { background: var(--surface-2); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; font-size: 13.5px; }
+.diag-room-name { font-weight: 650; margin-bottom: 4px; }
+.diag-room-count { font-size: 18px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.diag-room-crash { color: var(--limit-text); font-weight: 600; }
+.diag-room-last { color: var(--ink-2); margin-top: 2px; }
+.diag-chart { position: relative; }
+.diag-svg { display: block; width: 100%; height: auto; overflow: visible; }
+.diag-grid { stroke: var(--line); stroke-width: 1; }
+.diag-track { stroke: var(--line-strong); stroke-width: 2; stroke-linecap: round; }
+.diag-axis, .diag-empty { fill: var(--ink-2); font-size: 12px; }
+.diag-empty { fill: var(--ink-3); }
+.diag-lane { fill: var(--ink); font-size: 13px; font-weight: 600; }
+.diag-hit { cursor: default; outline: none; }
+.diag-hit:focus-visible .diag-mark, .diag-hit:hover .diag-mark { stroke: var(--ink) !important; }
+.diag-tip { min-width: 180px; }
+.diag-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 8px 0 4px; font-size: 13px; color: var(--ink-2); }
+.diag-legend-item { display: inline-flex; align-items: center; gap: 6px; }
+.diag-table-title { margin-top: 16px; }
+.mono { font-family: var(--mono); font-size: 0.92em; }
 
 /* --------------------------------------------------------------- kanárek */
 

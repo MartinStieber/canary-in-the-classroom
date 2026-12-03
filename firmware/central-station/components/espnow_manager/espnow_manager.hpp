@@ -60,6 +60,8 @@ public:
         uint16_t age_s[NODE_COUNT]{};         // sekundy od posledního platného měření uzlu
         uint32_t hist_last_seq[NODE_COUNT]{}; // nejnovější uzavřený slot historie na uzlu (z RESP)
         uint32_t boot_id[NODE_COUNT]{};       // boot_id uzlu z RESP (historie patří k tomuto boot_id)
+        uint32_t uptime_s[NODE_COUNT]{};      // sekundy od startu uzlu (RESP.uptime_s)
+        uint8_t reset_reason[NODE_COUNT]{};   // proč uzel nastartoval (LET_RST_*), 0 = neuvedeno
         int8_t RSSI[NODE_COUNT]{};            // síla signálu odpovědi [dBm]
         bool valid[NODE_COUNT]{};             // true = uzel odpověděl; jinak hodnoty výše neplatí
         history_data history[NODE_COUNT]{};   // poslední historie, kterou panel zná (i starší)
@@ -70,6 +72,12 @@ public:
         history_data prev_history[NODE_COUNT]{}; // prázdná (count 0) = žádná
         uint32_t prev_boot_id[NODE_COUNT]{};     // boot_id předchozího běhu; 0 = žádná
         uint32_t prev_hist_unix[NODE_COUNT]{};   // kdy panel viděl její nejnovější slot (unix); 0 = neví
+
+        // true = v tomto sync() se zjistilo, že se uzel restartoval (jiné boot_id
+        // než minule) a panel měl historii jeho předchozího běhu. Ta je teď
+        // v prev_history (nebo, když tam už čekala starší, se zahodila).
+        // Aplikace podle toho nahraje na server hned, viz UploadSchedule::expedite().
+        bool restarted[NODE_COUNT]{};
     };
 
     /**
@@ -175,7 +183,8 @@ private:
         uint32_t hist_unix = 0;   // kdy se historie naposledy rozšířila (unix); 0 = neví (bez hodin)
         bool state_dirty = false; // true = stav se liší od uloženého v NVS
 
-        // Historie předchozího běhu uzlu, dokud ji nepotvrdí server (NVS klíč n<id>_prev)
+        // Historie předchozího běhu uzlu, dokud ji nepotvrdí server (NVS klíč n<id>_prev).
+        // Jen jedna na uzel: při dalším restartu se nenahraná nepřepíše (viz sync()).
         history_data prev{};
         uint32_t prev_boot_id = 0;
         uint32_t prev_hist_unix = 0;

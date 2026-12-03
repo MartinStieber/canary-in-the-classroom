@@ -175,6 +175,18 @@ void writeNode(Writer &w, const NodeReport &node)
     w.key(CLOUD_K_ERR);
     w.printf("%u", static_cast<unsigned>(node.err));
 
+    if (node.uptime_s >= 0)
+    {
+        w.key(CLOUD_K_UPTIME_S);
+        w.printf("%" PRId64, node.uptime_s);
+    }
+
+    if (node.reset_reason != nullptr)
+    {
+        w.key(CLOUD_K_RESET_REASON);
+        w.string(node.reset_reason);
+    }
+
     w.key(CLOUD_K_LAST);
     w.printf("{");
     w.key(CLOUD_K_CO2, false);
@@ -466,6 +478,30 @@ bool parseHex32(const char *p, const char *end, uint32_t &out)
 }
 
 } // namespace
+
+const char *resetReasonName(uint8_t letResetReason)
+{
+    switch (letResetReason)
+    {
+    case LET_RST_UNKNOWN:    return nullptr;
+    case LET_RST_POWERON:    return CLOUD_RST_POWERON;
+    case LET_RST_EXT:        return CLOUD_RST_EXTERNAL;
+    case LET_RST_SW:         return CLOUD_RST_SOFTWARE;
+    case LET_RST_PANIC:      return CLOUD_RST_PANIC;
+    case LET_RST_INT_WDT:    return CLOUD_RST_INT_WDT;
+    case LET_RST_TASK_WDT:   return CLOUD_RST_TASK_WDT;
+    case LET_RST_WDT:        return CLOUD_RST_WDT;
+    case LET_RST_DEEPSLEEP:  return CLOUD_RST_DEEPSLEEP;
+    case LET_RST_BROWNOUT:   return CLOUD_RST_BROWNOUT;
+    case LET_RST_SDIO:       return CLOUD_RST_SDIO;
+    case LET_RST_USB:        return CLOUD_RST_USB;
+    case LET_RST_JTAG:       return CLOUD_RST_JTAG;
+    case LET_RST_EFUSE:      return CLOUD_RST_EFUSE;
+    case LET_RST_PWR_GLITCH: return CLOUD_RST_PWR_GLITCH;
+    case LET_RST_CPU_LOCKUP: return CLOUD_RST_CPU_LOCKUP;
+    default:                 return CLOUD_RST_OTHER;
+    }
+}
 
 size_t buildIngestJson(char *buf, size_t size, int team, const PanelStatus &panel,
                        const NodeReport *nodes, size_t nodeCount)

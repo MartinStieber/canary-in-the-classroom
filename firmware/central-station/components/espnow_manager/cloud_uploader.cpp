@@ -142,6 +142,8 @@ CloudUploader::Result CloudUploader::upload(const EspNowManager::recv_data &rx, 
         r.boot_id = rx.boot_id[i];
         r.rssi = rx.RSSI[i];
         r.err = rx.err_flags[i];
+        r.uptime_s = rx.uptime_s[i];
+        r.reset_reason = cloud::resetReasonName(rx.reset_reason[i]);
         r.co2 = rx.co2_ppm[i];
         r.t_x100 = rx.temp_c_x100[i];
         r.rh_x100 = rx.rh_x100[i];

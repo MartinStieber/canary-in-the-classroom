@@ -9,6 +9,7 @@
 #include "esp_netif.h"
 #include "esp_now.h"
 #include "esp_random.h"
+#include "esp_system.h"
 #include "esp_timer.h"
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
@@ -40,6 +41,7 @@ portMUX_TYPE g_state_mux = portMUX_INITIALIZER_UNLOCKED;
 uint8_t  g_node_id = FALLBACK_NODE_ID;
 uint8_t  g_panel_mac[6] = PANEL_MAC;
 uint32_t g_boot_id = 1;
+uint8_t  g_reset_reason = LET_RST_UNKNOWN;  // RESP.reset_reason, set once at boot
 
 // Live simulated telemetry
 uint16_t g_co2_ppm = 520;
@@ -74,6 +76,31 @@ let_hist_t g_cached_hist[2] = {};
 uint32_t uptime_sec()
 {
     return static_cast<uint32_t>(esp_timer_get_time() / 1000000ULL);
+}
+
+// esp_reset_reason() -> LET_RST_* (let_proto.hpp), explicit so the wire
+// values do not depend on the ESP-IDF version. Same as sensor-node.
+uint8_t let_reset_reason(esp_reset_reason_t reason)
+{
+    switch (reason) {
+        case ESP_RST_UNKNOWN:    return LET_RST_UNKNOWN;
+        case ESP_RST_POWERON:    return LET_RST_POWERON;
+        case ESP_RST_EXT:        return LET_RST_EXT;
+        case ESP_RST_SW:         return LET_RST_SW;
+        case ESP_RST_PANIC:      return LET_RST_PANIC;
+        case ESP_RST_INT_WDT:    return LET_RST_INT_WDT;
+        case ESP_RST_TASK_WDT:   return LET_RST_TASK_WDT;
+        case ESP_RST_WDT:        return LET_RST_WDT;
+        case ESP_RST_DEEPSLEEP:  return LET_RST_DEEPSLEEP;
+        case ESP_RST_BROWNOUT:   return LET_RST_BROWNOUT;
+        case ESP_RST_SDIO:       return LET_RST_SDIO;
+        case ESP_RST_USB:        return LET_RST_USB;
+        case ESP_RST_JTAG:       return LET_RST_JTAG;
+        case ESP_RST_EFUSE:      return LET_RST_EFUSE;
+        case ESP_RST_PWR_GLITCH: return LET_RST_PWR_GLITCH;
+        case ESP_RST_CPU_LOCKUP: return LET_RST_CPU_LOCKUP;
+        default:                 return LET_RST_OTHER;
+    }
 }
 
 uint8_t resolve_node_id(const uint8_t sta_mac[6], uint8_t fallback)
@@ -140,6 +167,7 @@ void build_reply(const let_req_t &req, let_resp_t &resp, let_hist_t hist_out[2])
                              : 0;
     resp.err_flags     = 0x0000;
     resp.hist_last_seq = g_hist_last_seq;
+    resp.reset_reason  = g_reset_reason;
     hist_last_seq      = g_hist_last_seq;
 
     const bool want_hist = (req.flags & LET_F_WANT_HIST) != 0;
@@ -360,6 +388,7 @@ extern "C" void app_main(void)
     do {
         g_boot_id = esp_random();
     } while (g_boot_id == 0);
+    g_reset_reason = let_reset_reason(esp_reset_reason());
 
     g_req_queue = xQueueCreate(4, sizeof(let_req_t));
     g_tx_done_sem = xSemaphoreCreateBinary();
@@ -394,8 +423,8 @@ extern "C" void app_main(void)
     ESP_LOGI(TAG, "Dummy Node STA MAC (copy to NODE_%u_MAC): %02X:%02X:%02X:%02X:%02X:%02X",
              g_node_id,
              sta_mac[0], sta_mac[1], sta_mac[2], sta_mac[3], sta_mac[4], sta_mac[5]);
-    ESP_LOGI(TAG, "Active node_id=%u, boot_id=0x%08lX, channel=%d, prefilled_slots=%lu",
-             g_node_id, static_cast<unsigned long>(g_boot_id), CHANNEL,
+    ESP_LOGI(TAG, "Active node_id=%u, boot_id=0x%08lX, reset_reason=%u, channel=%d, prefilled_slots=%lu",
+             g_node_id, static_cast<unsigned long>(g_boot_id), g_reset_reason, CHANNEL,
              static_cast<unsigned long>(PREFILL_HIST_SLOTS));
 
     ESP_ERROR_CHECK(esp_now_init());

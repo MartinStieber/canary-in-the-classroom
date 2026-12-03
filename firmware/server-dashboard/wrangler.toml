@@ -30,8 +30,9 @@ DASHBOARD_TEAM = "1"
 # "1" = dashboard a export bez přihlášení (zápis je vždy jen s INGEST_TOKEN);
 # "0" = čtení jen s READ_TOKEN.
 PUBLIC_READ = "1"
-# Názvy učeben podle node_id (panel je na server neposílá).
-ROOM_NAMES = '{"1":"Učebna 1","2":"Učebna 2","3":"Učebna 3"}'
+# Názvy učeben podle node_id (panel je na server neposílá). Stejné jako
+# kRoomNames v firmware/central-station/src/main.cpp (dashboard panelu).
+ROOM_NAMES = '{"1":"SE3.142","2":"SE3.146","3":"SE3.147"}'
 # Jak často panel nahrává [s]; dashboard podle toho hlídá, jestli se panel neztratil.
 UPLOAD_INTERVAL_S = "21600"
 

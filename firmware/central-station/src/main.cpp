@@ -7,7 +7,8 @@
 //      (každých 30 min, nebo hned při změně kategorie učebny či jazyka),
 //   4. když je na řadě, nahrát data na server (Wi-Fi + HTTPS) a podle
 //      odpovědi srovnat hodiny; bez platných hodin se nahrává už před
-//      krokem 3, aby displej hned ukázal čas,
+//      krokem 3, aby displej hned ukázal čas; běžně jednou za 6 h, po
+//      zjištěném restartu uzlu hned (aby se neztratila jeho stará historie),
 //   5. deep sleep do dalšího cyklu (po probuzení start znovu od app_main).
 //
 // Co má přežít deep sleep, je v RTC paměti (RTC_DATA_ATTR). Stav uzlů
@@ -434,12 +435,38 @@ void uploadToCloud(CloudUploader &uploader, EspNowManager &espnow, const EspNowM
         }
     }
     // Místo aktuální historie šla stará: aktuální poslat hned v příštím cyklu, ne za 6 h
-    if (result == CloudUploader::Result::Ok && uploader.morePending() && s_upload.cyclesLeft > 1) {
-        s_upload.cyclesLeft = 1;
+    if (result == CloudUploader::Result::Ok && uploader.morePending()) {
+        s_upload.expedite();
     }
 
     ESP_LOGI(TAG, "nahrání: %s, další za %u cyklů",
              CloudUploader::resultName(result), static_cast<unsigned>(s_upload.cyclesLeft));
+}
+
+/**
+ * Restart uzlu: historie jeho předchozího běhu je teď jen v NVS panelu
+ * ("prev", jedna na uzel). Nahrát ji hned v tomto cyklu, ne až za ≤ 6 h,
+ * jinak by ji další restart uzlu před nahráním nechal zahodit.
+ * Reaguje jen na nově zjištěný restart (rx.restarted), ne na pouhou existenci
+ * "prev": kdyby ji server opakovaně odmítal, panel by nahrával každý cyklus.
+ * Volat po syncNodes() a před s_upload.tick().
+ */
+void expediteUploadAfterRestart(const EspNowManager::recv_data &rx, bool synced)
+{
+    if (!synced) return; // bez sync() v rx nic neplatí
+    for (size_t i = 0; i < EspNowManager::NODE_COUNT; i++) {
+        if (!rx.restarted[i]) continue;
+        const unsigned nodeId = static_cast<unsigned>(i + 1);
+        const unsigned long bootId = static_cast<unsigned long>(rx.boot_id[i]);
+        if (s_upload.expedite()) {
+            ESP_LOGI(TAG, "Node %u restarted (boot %08lX), upload moved to this cycle", nodeId, bootId);
+        } else if (s_upload.failures != 0) {
+            ESP_LOGI(TAG, "Node %u restarted (boot %08lX), upload waits for retry after %u failures",
+                     nodeId, bootId, static_cast<unsigned>(s_upload.failures));
+        } else {
+            ESP_LOGI(TAG, "Node %u restarted (boot %08lX), upload already due", nodeId, bootId);
+        }
+    }
 }
 
 // --------------------------------------------------------------------- spánek
@@ -510,8 +537,10 @@ extern "C" void app_main(void)
     // 2. Data z uzlů (Wi-Fi je zapnutá jen po dobu sync()).
     const bool synced = syncNodes(espnow, rx);
 
-    // Nahrání je na řadě podle plánu v RTC paměti a jen s dostatečně nabitou
-    // baterií (neznámé napětí nahrání neblokuje). Wi-Fi je už vypnutá.
+    // Nahrání je na řadě podle plánu v RTC paměti (po restartu uzlu hned)
+    // a jen s dostatečně nabitou baterií (neznámé napětí nahrání neblokuje).
+    // Wi-Fi je už vypnutá.
+    expediteUploadAfterRestart(rx, synced);
     s_upload.tick();
     const bool uploadDue = s_upload.due() && CloudUploader::configured() &&
                            (!batteryKnown || batteryV >= kUploadMinBatteryV);

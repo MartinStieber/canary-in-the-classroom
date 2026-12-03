@@ -46,6 +46,18 @@ export function prevLastSlotTime(now: number, lastSeq: number, ageS: number | nu
   return slotTime(now - (ageS ?? 0), lastSeq, lastSeq);
 }
 
+/** Kdy v UPSERT_BOOT nahradit uložený čas startu novým. */
+const BOOT_TS_REPLACE = `excluded.boot_ts IS NOT NULL AND (node_boots.boot_ts IS NULL OR
+  (node_boots.boot_ts_src IS NOT 'uptime' AND excluded.boot_ts_src = 'uptime'))`;
+
+/**
+ * Odhad času startu uzlu ze slotů jeho historie: slot seq končí zhruba
+ * seq * SLOT_S po startu (seq 1 = prvních 10 min běhu). Přesnost ±1 slot.
+ */
+export function bootTimeFromSlots(lastSeq: number, lastTs: number): number {
+  return lastTs - lastSeq * P.SLOT_S;
+}
+
 const LAST_STORED_SLOT = `
 SELECT seq, ts FROM samples WHERE team = ?1 AND node_id = ?2 AND boot_id = ?3 ORDER BY seq DESC LIMIT 1`;
 
@@ -62,6 +74,21 @@ FROM json_each(?7) AS j`;
 const INSERT_NODE_STATUS = `
 INSERT INTO node_status (received, team, node_id, boot_id, online, rssi, err, co2, t_x100, rh_x100, d15, age_s)
 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)`;
+
+// Start uzlu (jeden řádek za boot_id). Čas startu z uptime ("uptime", na
+// sekundy) má přednost před odhadem ze slotů ("slots", ±10 min); první
+// hodnota z uptime se už nepřepisuje (další by se lišily jen o sekundy).
+// Důvod restartu: první známý.
+//   ?1 team, ?2 node_id, ?3 boot_id, ?4 boot_ts nebo NULL, ?5 zdroj boot_ts,
+//   ?6 reset_reason nebo NULL, ?7 now
+const UPSERT_BOOT = `
+INSERT INTO node_boots (team, node_id, boot_id, boot_ts, boot_ts_src, reset_reason, first_seen, last_seen)
+VALUES (?1, ?2, ?3, ?4, CASE WHEN ?4 IS NULL THEN NULL ELSE ?5 END, ?6, ?7, ?7)
+ON CONFLICT (team, node_id, boot_id) DO UPDATE SET
+  boot_ts = CASE WHEN ${BOOT_TS_REPLACE} THEN excluded.boot_ts ELSE node_boots.boot_ts END,
+  boot_ts_src = CASE WHEN ${BOOT_TS_REPLACE} THEN excluded.boot_ts_src ELSE node_boots.boot_ts_src END,
+  reset_reason = COALESCE(node_boots.reset_reason, excluded.reset_reason),
+  last_seen = MAX(node_boots.last_seen, excluded.last_seen)`;
 
 const INSERT_PANEL_STATUS = `
 INSERT INTO panel_status (received, team, battery_mv, battery_pct, exch_ok, exch_fail, cycle, fw, reset_reason,
@@ -136,6 +163,8 @@ async function store(db: D1Database, data: IngestIn, now: number) {
     ? await db.batch(series.map((r) => db.prepare(LAST_STORED_SLOT).bind(data.team, r.nodeId, r.bootId)))
     : [];
 
+  const bootStmts: D1PreparedStatement[] = [];
+
   series.forEach((r, i) => {
     const anchor = (anchors[i]?.results[0] as SlotAnchor | undefined) ?? null;
     const count = r.hist.co2.length;
@@ -149,7 +178,18 @@ async function store(db: D1Database, data: IngestIn, now: number) {
       ),
     );
     histNodes.push({ nodeId: String(r.nodeId), count, ack: { [P.K_BOOT_ID]: r.bootId, [P.K_LAST_SEQ]: lastSeq } });
+    // Start uzlu odhadem ze slotů (i pro "prev", tedy běh, který panel nahrál až po jeho konci)
+    bootStmts.push(db.prepare(UPSERT_BOOT).bind(
+      data.team, r.nodeId, r.bootId, bootTimeFromSlots(lastSeq, lastTs), "slots", null, now,
+    ));
   });
+
+  // Start uzlu podle jeho uptime a důvod restartu (z RESP, přes panel)
+  for (const n of data.nodes) {
+    if (!n.online) continue;
+    const bootTs = n.uptime_s != null ? now - n.uptime_s : null;
+    bootStmts.push(db.prepare(UPSERT_BOOT).bind(data.team, n.node_id, n.boot_id, bootTs, "uptime", n.reset_reason, now));
+  }
 
   for (const n of data.nodes) {
     stmts.push(
@@ -162,9 +202,14 @@ async function store(db: D1Database, data: IngestIn, now: number) {
     );
   }
 
-  // Sloty a stav uzlů v jedné transakci. Řádek panel_status až potom, protože
-  // potřebuje počty vložených slotů z meta.changes. Kdyby jeho zápis selhal,
-  // panel dostane 500 a dávku zopakuje; sloty se díky INSERT OR IGNORE nezdvojí.
+  // Starty uzlů až za sloty a stavy: results[i] pro i < histNodes.length
+  // musí patřit k řadám slotů (počty vložených slotů níže).
+  stmts.push(...bootStmts);
+
+  // Sloty, stav uzlů a starty v jedné transakci. Řádek panel_status až potom,
+  // protože potřebuje počty vložených slotů z meta.changes. Kdyby jeho zápis
+  // selhal, panel dostane 500 a dávku zopakuje; sloty se díky INSERT OR IGNORE
+  // nezdvojí, starty jsou upsert.
   const results = stmts.length > 0 ? await db.batch(stmts) : [];
 
   let inserted = 0;

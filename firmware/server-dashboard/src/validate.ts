@@ -40,6 +40,8 @@ export type NodeIn =
       boot_id: string; // normalizované na velká písmena
       rssi: number;
       err: number;
+      uptime_s: number | null; // RESP.uptime_s; null = panel ho neposlal (starší firmware)
+      reset_reason: string | null; // RESP.reset_reason jako text; null = neuvedeno
       last: LastIn;
       hist: HistIn | null; // null = chybí nebo je prázdné
     };
@@ -184,6 +186,8 @@ function node(n: unknown, i: number): NodeIn {
     boot_id,
     rssi: int(n, P.K_RSSI, -128, 127, path),
     err: int(n, P.K_ERR, 0, 0xffff, path),
+    uptime_s: optInt(n, P.K_UPTIME_S, 0, UINT32_MAX, path),
+    reset_reason: optStr(n, P.K_RESET_REASON, path),
     last,
     hist,
     prev,

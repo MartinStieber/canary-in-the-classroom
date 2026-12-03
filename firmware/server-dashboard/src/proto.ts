@@ -53,6 +53,8 @@ export const K_AGE_S = "age_s";
 export const K_HIST = "hist";
 export const K_FIRST_SEQ = "first_seq";
 export const K_PREV = "prev";
+export const K_UPTIME_S = "uptime_s"; // u uzlu: RESP.uptime_s, nepovinné
+// K_RESET_REASON se používá i u uzlu (RESP.reset_reason), nepovinné
 
 // Klíče JSON: odpověď
 export const K_OK = "ok";
@@ -70,6 +72,25 @@ export const LANG_EN = "en";
 export const LANGS: readonly string[] = [LANG_CS, LANG_EN];
 export type Lang = "cs" | "en";
 export const isLang = (x: unknown): x is Lang => typeof x === "string" && LANGS.includes(x);
+
+// Hodnoty K_RESET_REASON (CLOUD_RST_*), stejné pro panel i uzly. Server
+// přijme i jiné (jen povolené znaky), dashboard je pak ukáže tak, jak jsou.
+export const RST_POWERON = "poweron";
+export const RST_EXTERNAL = "external";
+export const RST_SOFTWARE = "software";
+export const RST_PANIC = "panic";
+export const RST_INT_WDT = "int_wdt";
+export const RST_TASK_WDT = "task_wdt";
+export const RST_WDT = "wdt";
+export const RST_DEEPSLEEP = "deepsleep";
+export const RST_BROWNOUT = "brownout";
+export const RST_SDIO = "sdio";
+export const RST_USB = "usb";
+export const RST_JTAG = "jtag";
+export const RST_EFUSE = "efuse";
+export const RST_PWR_GLITCH = "pwr_glitch";
+export const RST_CPU_LOCKUP = "cpu_lockup";
+export const RST_OTHER = "other";
 
 // Hodnoty K_ERROR
 export const ERR_BAD_JSON = "bad_json";

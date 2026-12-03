@@ -75,9 +75,13 @@ Všechna pole se indexují `node_id - 1`.
 | `err_flags` | `LET_E_*` / `LET_I_*` | `valid` |
 | `age_s` | Sekundy od posledního platného měření uzlu | `valid` |
 | `boot_id` | `boot_id` uzlu z `RESP` | `valid` |
+| `uptime_s` | Sekundy od startu uzlu (`RESP.uptime_s`) | `valid` |
+| `reset_reason` | Proč uzel nastartoval (`LET_RST_*`), 0 = uzel ho neposílá | `valid` |
 | `RSSI` | Síla signálu [dBm] | `valid` |
 | `history_valid` | Historie byla v tomto cyklu potvrzena jako aktuální. | vždy |
 | `history` | Poslední historie, kterou panel zná. | aktuální jen při `history_valid` |
+| `prev_history`, `prev_boot_id`, `prev_hist_unix` | Historie předchozího běhu uzlu (před restartem), kterou ještě nepotvrdil server; `boot_id` toho běhu; kdy panel viděl jeho nejnovější slot (unix, 0 = neví). Prázdná (`count` 0) = žádná. | vždy, i u uzlů, které neodpověděly |
+| `restarted` | V tomto `sync()` se zjistil restart uzlu (jiné `boot_id`) a panel měl historii jeho předchozího běhu. Aplikace podle toho nahraje hned (`UploadSchedule::expedite()`). | vždy |
 
 - Když uzel neodpoví, hodnoty měření v `data` **zůstanou z minulého volání**. Vždy nejdřív zkontroluj `valid`.
 - `valid` znamená, že přišla odpověď, ne že je měření v pořádku. To říká `err_flags`.
@@ -108,8 +112,8 @@ Všechny mají tag `EspNowManager`.
 | Úroveň | Příklady |
 |---|---|
 | Error | selhání inicializace, odeslání nebo přidání peeru, špatné parametry |
-| Warning | opakování dotazu, uzel bez odpovědi, neplatná zpráva, neúplná historie, plná fronta, smazání NVS, chyba čtení nebo zápisu stavu |
-| Info | úspěšná inicializace, načtení stavu, restart uzlu, souhrn po `sync()` |
+| Warning | opakování dotazu, uzel bez odpovědi, neplatná zpráva, neúplná historie, plná fronta, smazání NVS, chyba čtení nebo zápisu stavu, zahozená historie běhu při druhém restartu (`dropping history of boot`) |
+| Info | úspěšná inicializace, načtení stavu, restart uzlu (staré a nové `boot_id`, `reset_reason`), přesun historie do `prev`, souhrn po `sync()` |
 | Debug | paket od neznámého odesílatele |
 
 Pro debug zprávy je potřeba zvýšit úroveň logování v konfiguraci projektu.
@@ -121,7 +125,20 @@ Pro debug zprávy je potřeba zvýšit úroveň logování v konfiguraci projekt
 3. `sync()` čeká nejvýše 100 ms na `RESP` a po každé další zprávě (`HIST`) znovu nejvýše 100 ms. Zprávy mohou přijít v libovolném pořadí.
 4. Kontroluje se MAC, hlavička, `req_id`, délka, obsah a návaznost historie.
 5. Historie se spojí s uloženou a ořízne na 144 slotů. Změní se jen tehdy, když dorazila celá a navazuje.
-6. Když se změní `boot_id` (restart uzlu), uložená historie se přesune do `prev_history` (a do NVS), aby se mohla nahrát na server, a stahuje se nová.
+6. Když se změní `boot_id` (restart uzlu), uložená historie se přesune do `prev_history` (a do NVS), aby se mohla nahrát na server, nastaví se `restarted` a stahuje se nová. Viz [Restart uzlu](#restart-uzlu).
+
+### Restart uzlu
+
+Uzel drží historii jen v RAM, po restartu začíná znovu od slotu 1 s novým `boot_id`. Sloty, které panel stáhl, ale ještě nenahrál na server, jsou pak **jen v NVS panelu**.
+
+1. `sync()` pozná jiné `boot_id` v `RESP`. Měl-li panel historii starého běhu, přesune ji do `prev_history` (NVS klíč `n<id>_prev`) a nastaví `restarted[i]`.
+2. `main.cpp` (`expediteUploadAfterRestart()`) podle `restarted` zavolá `UploadSchedule::expedite()`: nahrání proběhne **ještě v tomto cyklu**, ne až za ≤ 6 h. Neplatí po chybách sítě (`failures > 0`, běží prodlužovaná pauza) a nic se nemění, když je nahrání na řadě stejně.
+3. `CloudUploader` pošle starou historii jako `"prev"`, po potvrzení serverem ji `dropPrevious()` smaže. Aktuální historie uzlu jde v příštím cyklu (`morePending()`).
+4. Na uzel je jen **jeden** `prev`. Kdyby se uzel restartoval znovu dřív, než se `prev` nahraje (dva restarty v jednom 10min cyklu, nebo nahrání selhalo), čekající starší historie se **nepřepíše** a zahodí se ta novější (log `still waiting for upload, dropping history of boot …`). Starší data mají přednost, novější o nic nepřijdou, pokud je server už má.
+
+Spouští se jen na nově zjištěný restart, ne na pouhou existenci `prev`: kdyby server `prev` opakovaně odmítal, panel by jinak nahrával každý cyklus a vybíjel baterii.
+
+Důvod restartu (`RESP.reset_reason`) a dobu běhu (`uptime_s`) panel posílá na server, ten z nich skládá okno **Diagnostika** na dashboardu.
 
 ### Opakování
 
@@ -146,7 +163,7 @@ Aby panel po probuzení nestahoval celou historii znovu, ukládá se do NVS v na
 - `request_id` se ukládá proto, že na zopakované `req_id` uzel podle specifikace odpoví stejně jako minule.
 - Stav se čte jen při prvním `begin()` objektu. Potom platí kopie v RAM.
 - Uložený stav se ignoruje, když nesedí velikost, verze (`STATE_VERSION`) nebo MAC uzlu, nebo si údaje o historii odporují.
-- Po restartu uzlu (jiný `boot_id`) se jeho historie přesune do `n<id>_prev` a nová se stáhne od začátku. `CloudUploader` starou historii nahraje jako `"prev"` a po potvrzení serverem se smaže (`dropPrevious()`). Kdyby se uzel restartoval znovu dřív, než se nahraje, nahradí ji novější (zaloguje se, kolik slotů se ztratilo).
+- Po restartu uzlu (jiný `boot_id`) se jeho historie přesune do `n<id>_prev` a nová se stáhne od začátku. `CloudUploader` starou historii nahraje jako `"prev"` (hned v tomto cyklu) a po potvrzení serverem se smaže (`dropPrevious()`). Kdyby se uzel restartoval znovu dřív, než se nahraje, čekající historie zůstane a zahodí se ta novější (viz [Restart uzlu](#restart-uzlu)).
 - Vymazat stav jde přes `pio run -t erase`, po kterém je potřeba firmware znovu nahrát. Samotnou historii obnoví i `sync()` s `LET_F_FULL_RESYNC`.
 - Opotřebení flash: při probuzení jednou za 10 minut vychází hrubý odhad na desítky let.
 
@@ -197,6 +214,7 @@ Prázdné `CLOUD_WIFI_SSID` nebo `CLOUD_URL` nahrávání vypne. Podporované s�
 static CloudUploader uploader;               // static: asi 6 kB
 RTC_DATA_ATTR static UploadSchedule plan;    // přežije deep sleep; samé nuly = nahrát hned
 
+if (restartDetected) plan.expedite();       // volitelně: nahrát už v tomto cyklu
 plan.tick();                                 // jednou za cyklus
 if (plan.due()) {
     cloud::PanelStatus panel;                // baterie, počítadla, verze firmwaru ...
@@ -207,9 +225,24 @@ if (plan.due()) {
 
 `upload()` blokuje (typicky jednotky sekund, pojistka 60 s). Síť a TLS běží v pomocném tasku s 10 kB zásobníku, takže hlavní task nepotřebuje větší zásobník.
 
+### API
+
+| Člen | Popis |
+|---|---|
+| `CloudUploader::configured()` | `true`, když `secrets.h` má SSID i URL. |
+| `CloudUploader::language()` | Jazyk panelu z NVS (poslední `"lang"` ze serveru), bez uložené hodnoty `Lang::Cs`. |
+| `upload(rx, synced, panel, nodeMask)` | Sestaví dávku, připojí Wi-Fi, pošle ji a zpracuje odpověď (ack, hodiny, jazyk). Vrací `Result`. |
+| `previousConfirmed(idx)` | Po `upload()`: server má celou historii předchozího běhu uzlu, aplikace zavolá `EspNowManager::dropPrevious()`. |
+| `morePending()` | Po `upload()`: místo aktuální historie některého uzlu šla `"prev"`, aktuální čeká. |
+| `lastHttpStatus()`, `lastServerUnix()` | Pro log a ladění. |
+| `resultName(result)` | Text výsledku pro log. |
+| `UploadSchedule::tick()`, `due()`, `nodeMask()`, `onResult()` | Plánování, viz výše a tabulka níže. |
+| `UploadSchedule::expedite()` | Přesune běžné nahrání na nejbližší `tick()` (před `tick()` = v tomto cyklu). Nic nemění, když je nahrání na řadě stejně nebo po chybách běží prodlužovaná pauza. Vrací `true`, když přesunul. |
+| `cloud::buildIngestJson()`, `cloud::parseIngestResponse()`, `cloud::resetReasonName()` | Bez ESP-IDF (`cloud_payload`): JSON požadavku, čtení odpovědi, `LET_RST_*` → text (`CLOUD_RST_*`). |
+
 ### Co se posílá
 
-- Za každý uzel aktuální měření, nebo `"online": false`, když neodpověděl.
+- Za každý uzel aktuální měření, `uptime_s` a `reset_reason` (text podle `CLOUD_RST_*`, jen když ho uzel poslal), nebo `"online": false`, když neodpověděl.
 - Historie jen u uzlů s `history_valid` (server bere poslední slot jako „teď“) a jen sloty, které server ještě nepotvrdil.
 - Potvrzení (`ack`: `boot_id` + `last_seq`) se ukládá do NVS, namespace `cloud`, klíče `n1_up` až `n3_up`. Po restartu uzlu (jiné `boot_id`) se posílá jeho nová historie celá.
 - Plná dávka (3 × 144 slotů) má kolem 3 kB, buffer 5 kB.
@@ -224,7 +257,7 @@ if (plan.due()) {
 | `TooLarge` | 413, nebo se dávka nevešla do bufferu | další cykly po jednom uzlu |
 | `NotConfigured` | prázdné údaje v `secrets.h` | za běžný interval |
 
-Mimo `UploadSchedule` řeší aplikace (`main.cpp`) ještě dvě věci: po resetu (ne po deep sleepu) je `UploadSchedule` nulová, takže se nahrává hned, a když `morePending()` vrátí `true` (posílala se historie `"prev"`), nastaví další nahrání na příští cyklus. Úplný seznam případů, kdy panel nahrává dřív než za 6 h, je v [README panelu](../../README.md#kdy-nahrávat).
+Mimo `onResult()` řeší aplikace (`main.cpp`) ještě tři věci: po resetu (ne po deep sleepu) je `UploadSchedule` nulová, takže se nahrává hned; po zjištěném restartu uzlu (`recv_data::restarted`) zavolá `expedite()` před `tick()`, takže se nahrává v tomto cyklu; a když `morePending()` vrátí `true` (posílala se historie `"prev"`), zavolá `expedite()` po nahrání, takže další je v příštím cyklu. Úplný seznam případů, kdy panel nahrává dřív než za 6 h, je v [README panelu](../../README.md#kdy-nahrávat).
 
 Za cyklus proběhne nejvýš jeden pokus. Timeouty: připojení k Wi-Fi 10 s, každá HTTP operace 10 s.
 
@@ -235,4 +268,5 @@ Panel nemá vlastní hodiny s baterií. Čas drží RTC čipu: běží i v deep 
 - Čas se nastaví ze `server_unix` po každém úspěšném nahrání (`panel_clock::set()`, zaloguje i drift od minulé synchronizace).
 - `panel_clock::now()` vrací 0, dokud čas není platný (před 1. 1. 2024). `isValid()` se ptá na totéž.
 - `floorToSlot()` zaokrouhlí čas dolů na 10 minut, stejně jako server při výpočtu časů slotů.
+- `lastSyncUnix()` vrátí čas poslední synchronizace (0 = od zapnutí žádná), `isValidUnix()` ověří, že je hodnota v rozumném rozsahu (2024 až 2100).
 - Aplikace (`main.cpp`) nahrává hned po zapnutí, a dokud čas neplatí, ještě před překreslením displeje, aby se čas ukázal už v prvním cyklu.

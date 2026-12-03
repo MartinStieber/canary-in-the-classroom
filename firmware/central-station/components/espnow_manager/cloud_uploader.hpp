@@ -161,7 +161,7 @@ private:
  * (RTC_DATA_ATTR) a přežila deep sleep. Po zapnutí je nahrání na řadě hned
  * (panel potřebuje čas ze serveru).
  *
- * Každý cyklus: tick() → když due(), nahrát s nodeMask() → onResult().
+ * Každý cyklus: [expedite()] → tick() → když due(), nahrát s nodeMask() → onResult().
  */
 struct UploadSchedule
 {
@@ -176,6 +176,29 @@ struct UploadSchedule
         {
             cyclesLeft--;
         }
+    }
+
+    /**
+     * Přesune běžně naplánované nahrání na nejbližší tick(): zavolané na
+     * začátku cyklu před tick() = nahrát v tomto cyklu, po onResult() =
+     * v příštím cyklu. Použití: uzel se restartoval a jeho starou historii
+     * ("prev") je potřeba dostat na server dřív, než se restartuje znovu;
+     * nebo upload poslal "prev" a aktuální historie čeká (morePending()).
+     *
+     * Nic nezmění, když je nahrání na řadě stejně (cyclesLeft <= 1), nebo po
+     * chybách běží prodlužovaná pauza (failures > 0): tu nepřebíjet, jinak by
+     * nedostupný server vybíjel baterii.
+     *
+     * @return true, když nahrání přesunul
+     */
+    bool expedite()
+    {
+        if (cyclesLeft <= 1 || failures != 0)
+        {
+            return false;
+        }
+        cyclesLeft = 1; // tick() ho sníží na 0 = nahrát v tomto cyklu
+        return true;
     }
 
     /** Je v tomto cyklu nahrání na řadě? */
