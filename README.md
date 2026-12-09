@@ -34,9 +34,10 @@ Jako kanárek v dole: dřív než se začneme dusit, dá vědět, že je čas ot
 | Oblast | Kdo |
 |---|---|
 | Firmware | Martin Stieber, Jakub Oriniak |
-| 3D tisk / konstrukce | David Vavroušek, Štěpán Zelníček, Martin Vašíček |
+| 3D tisk / konstrukce | David Vavroušek, Štěpán Zelníček |
 | Prezentace | Romana Seidlerová |
 | Dokumentace | Vladimíra Rošteková, Kateřina Hoffmannová |
+| Datová analýza | Martin Vašíček, Sebastian Černý, Štěpán Velc |
 
 ## Jak buildit
 
