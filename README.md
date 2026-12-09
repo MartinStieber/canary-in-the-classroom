@@ -24,7 +24,7 @@ Jako kanárek v dole: dřív než se začneme dusit, dá vědět, že je čas ot
 | `firmware/sensor-node/` | Firmware měřicí jednotky |
 | `firmware/server-dashboard/` | Server a dashboard (Cloudflare Worker + D1) |
 | `firmware/common/` | Sdílený protokol a konstanty (jediný zdroj pravdy): ESP-NOW panel ↔ uzel, HTTP panel ↔ server |
-| `hardware/` | Schémata zapojení, PCB, seznam součástek |
+| `hardware/` | Schémata zapojení |
 | `models/` | 3D modely a podklady pro tisk (krabičky, držáky) |
 | `docs/` | Dokumentace, zadání, podklady |
 | `presentation/` | Prezentace |
@@ -33,7 +33,7 @@ Jako kanárek v dole: dřív než se začneme dusit, dá vědět, že je čas ot
 
 | Oblast | Kdo |
 |---|---|
-| Firmware | Martin, Jakub Oriniak |
+| Firmware | Martin Stieber, Jakub Oriniak |
 | 3D tisk / konstrukce | David Vavroušek, Štěpán Zelníček, Martin Vašíček |
 | Prezentace | Romana Seidlerová |
 | Dokumentace | Vladimíra Rošteková, Kateřina Hoffmannová |
