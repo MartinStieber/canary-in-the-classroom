@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="470" viewBox="0 0 1100 470" font-family="DejaVu Sans, Arial, Helvetica, sans-serif">
+<title>Schéma zapojení – čidlový uzel</title>
+<defs><marker id="aD9821C" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#D9821C"/></marker><marker id="sD9821C" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M10,0 L0,5 L10,10 z" fill="#D9821C"/></marker><marker id="a555555" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#555555"/></marker><marker id="s555555" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M10,0 L0,5 L10,10 z" fill="#555555"/></marker><marker id="a3B6FD8" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#3B6FD8"/></marker><marker id="s3B6FD8" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M10,0 L0,5 L10,10 z" fill="#3B6FD8"/></marker><marker id="a8E44AD" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#8E44AD"/></marker><marker id="s8E44AD" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M10,0 L0,5 L10,10 z" fill="#8E44AD"/></marker><marker id="a2E8B57" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#2E8B57"/></marker><marker id="s2E8B57" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M10,0 L0,5 L10,10 z" fill="#2E8B57"/></marker><marker id="a222222" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#222222"/></marker><marker id="s222222" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M10,0 L0,5 L10,10 z" fill="#222222"/></marker></defs>
+<rect width="100%" height="100%" fill="white"/>
+<text x="550" y="34" font-size="20" font-weight="bold" text-anchor="middle" fill="#222222">Čidlový uzel – blokové schéma zapojení</text>
+<text x="550" y="56" font-size="13" font-weight="normal" text-anchor="middle" fill="#666666">LaskaKit ESP32-DEVKit + LaskaKit SCD41 přes konektor µŠup · 3 kusy (1 na učebnu)</text>
+<rect x="30" y="160" width="150" height="80" rx="8" fill="#FFF3E0" stroke="#D9821C" stroke-width="2"/>
+<text x="105.0" y="196.0" font-size="13" font-weight="bold" text-anchor="middle" fill="#222222">USB adaptér</text>
+<text x="105.0" y="215.0" font-size="12" font-weight="normal" text-anchor="middle" fill="#333">230 V → 5 V</text>
+<rect x="230" y="90" width="565" height="300" rx="12" fill="none" stroke="#888" stroke-width="1.5" stroke-dasharray="7 5"/>
+<text x="242" y="378" font-size="13" font-weight="bold" text-anchor="start" fill="#555">LaskaKit ESP32-DEVKit</text>
+<rect x="255" y="160" width="110" height="80" rx="8" fill="#F4F4F4" stroke="#666666" stroke-width="2"/>
+<text x="310.0" y="196.0" font-size="13" font-weight="bold" text-anchor="middle" fill="#222222">USB-C</text>
+<text x="310.0" y="215.0" font-size="12" font-weight="normal" text-anchor="middle" fill="#333">konektor</text>
+<rect x="250" y="290" width="120" height="70" rx="8" fill="#FFF3E0" stroke="#D9821C" stroke-width="2"/>
+<text x="310.0" y="321.0" font-size="13" font-weight="bold" text-anchor="middle" fill="#222222">Stabilizátor</text>
+<text x="310.0" y="340.0" font-size="12" font-weight="normal" text-anchor="middle" fill="#333">3,3 V pro ESP32</text>
+<rect x="420" y="140" width="150" height="210" rx="8" fill="#E8F0FE" stroke="#3B6FD8" stroke-width="2"/>
+<text x="495.0" y="225.5" font-size="16" font-weight="bold" text-anchor="middle" fill="#222222">ESP32</text>
+<text x="495.0" y="244.5" font-size="12" font-weight="normal" text-anchor="middle" fill="#333">MCU</text>
+<text x="495.0" y="261.5" font-size="12" font-weight="normal" text-anchor="middle" fill="#333">Wi-Fi 2,4 GHz</text>
+<text x="495.0" y="278.5" font-size="12" font-weight="normal" text-anchor="middle" fill="#333">napájen trvale</text>
+<rect x="612" y="130" width="128" height="80" rx="8" fill="#FFF3E0" stroke="#D9821C" stroke-width="2"/>
+<text x="676.0" y="157.5" font-size="13" font-weight="bold" text-anchor="middle" fill="#222222">Stabilizátor</text>
+<text x="676.0" y="176.5" font-size="12" font-weight="normal" text-anchor="middle" fill="#333">3,3 V pro µŠup</text>
+<text x="676.0" y="193.5" font-size="12" font-weight="normal" text-anchor="middle" fill="#333">EN ← GPIO2</text>
+<rect x="645" y="250" width="90" height="110" rx="8" fill="#F4F4F4" stroke="#666666" stroke-width="2"/>
+<text x="690.0" y="292.5" font-size="13" font-weight="bold" text-anchor="middle" fill="#222222">µŠup</text>
+<text x="690.0" y="311.5" font-size="12" font-weight="normal" text-anchor="middle" fill="#333">konektor</text>
+<text x="690.0" y="328.5" font-size="12" font-weight="normal" text-anchor="middle" fill="#333">JST-SH 4p</text>
+<path d="M182,200 L253,200" fill="none" stroke="#D9821C" stroke-width="2" marker-end="url(#aD9821C)"/>
+<rect x="204.9" y="180.5" width="26.3" height="17.5" rx="3" fill="white" fill-opacity="0.92"/>
+<text x="218" y="192" font-size="10.5" font-weight="normal" text-anchor="middle" fill="#D9821C">5 V</text>
+<path d="M310,242 L310,288" fill="none" stroke="#D9821C" stroke-width="2" marker-end="url(#aD9821C)"/>
+<rect x="296.9" y="256.5" width="26.3" height="17.5" rx="3" fill="white" fill-opacity="0.92"/>
+<text x="310" y="268" font-size="10.5" font-weight="normal" text-anchor="middle" fill="#D9821C">5 V</text>
+<path d="M372,325 L418,325" fill="none" stroke="#D9821C" stroke-width="2" marker-end="url(#aD9821C)"/>
+<rect x="378.9" y="305.5" width="26.3" height="17.5" rx="3" fill="white" fill-opacity="0.92"/>
+<text x="392" y="317" font-size="10.5" font-weight="normal" text-anchor="middle" fill="#D9821C">3V3</text>
+<path d="M780,170 L742,170" fill="none" stroke="#D9821C" stroke-width="2" marker-end="url(#aD9821C)"/>
+<rect x="748.9" y="150.5" width="26.3" height="17.5" rx="3" fill="white" fill-opacity="0.92"/>
+<text x="762" y="162" font-size="10.5" font-weight="normal" text-anchor="middle" fill="#D9821C">5 V</text>
+<path d="M572,170 L610,170" fill="none" stroke="#3B6FD8" stroke-width="2" marker-end="url(#a3B6FD8)"/>
+<rect x="571.8" y="150.5" width="38.5" height="17.5" rx="3" fill="white" fill-opacity="0.92"/>
+<text x="591" y="162" font-size="10.5" font-weight="normal" text-anchor="middle" fill="#3B6FD8">GPIO2</text>
+<path d="M690,212 L690,248" fill="none" stroke="#D9821C" stroke-width="2" marker-end="url(#aD9821C)"/>
+<rect x="676.9" y="220.5" width="26.3" height="17.5" rx="3" fill="white" fill-opacity="0.92"/>
+<text x="690" y="232" font-size="10.5" font-weight="normal" text-anchor="middle" fill="#D9821C">3V3</text>
+<path d="M572,280 L643,280" fill="none" stroke="#2E8B57" stroke-width="2" marker-end="url(#a2E8B57)" marker-start="url(#s2E8B57)"/>
+<rect x="568.2" y="261" width="77.6" height="17" rx="3" fill="white" fill-opacity="0.92"/>
+<text x="607" y="272" font-size="10" font-weight="normal" text-anchor="middle" fill="#2E8B57">SDA · GPIO21</text>
+<path d="M572,320 L643,320" fill="none" stroke="#2E8B57" stroke-width="2" marker-end="url(#a2E8B57)"/>
+<rect x="568.2" y="301" width="77.6" height="17" rx="3" fill="white" fill-opacity="0.92"/>
+<text x="607" y="312" font-size="10" font-weight="normal" text-anchor="middle" fill="#2E8B57">SCL · GPIO22</text>
+<rect x="860" y="200" width="220" height="150" rx="8" fill="#E9F6EC" stroke="#2E8B57" stroke-width="2"/>
+<text x="970.0" y="255.5" font-size="16" font-weight="bold" text-anchor="middle" fill="#222222">SCD41</text>
+<text x="970.0" y="274.5" font-size="12" font-weight="normal" text-anchor="middle" fill="#333">CO₂ (fotoakustické NDIR)</text>
+<text x="970.0" y="291.5" font-size="12" font-weight="normal" text-anchor="middle" fill="#333">teplota, vlhkost</text>
+<text x="970.0" y="308.5" font-size="12" font-weight="normal" text-anchor="middle" fill="#333">I²C adresa 0x62</text>
+<path d="M737,305 L858,305" fill="none" stroke="#222222" stroke-width="4"/>
+<rect x="789.5" y="284.5" width="68.9" height="17.5" rx="3" fill="white" fill-opacity="0.92"/>
+<text x="824" y="296" font-size="10.5" font-weight="normal" text-anchor="middle" fill="#222222">kabel µŠup</text>
+<text x="824" y="324" font-size="9.5" font-weight="normal" text-anchor="middle" fill="#333">3V3, GND,</text>
+<text x="824" y="337" font-size="9.5" font-weight="normal" text-anchor="middle" fill="#333">SDA, SCL</text>
+<text x="970" y="380" font-size="11.5" font-weight="normal" text-anchor="middle" fill="#333" font-style="italic">v krabičce tepelně oddělen od ESP32</text>
+<path d="M495,138 L495,110" fill="none" stroke="#8E44AD" stroke-width="2"/>
+<path d="M480,98 L495,112 L510,98" fill="none" stroke="#8E44AD" stroke-width="2"/>
+<rect x="516.0" y="100" width="218.5" height="18" rx="3" fill="white" fill-opacity="0.92"/>
+<text x="520" y="112" font-size="11" font-weight="normal" text-anchor="start" fill="#8E44AD">ESP-NOW kanál 1 (odpovídá panelu)</text>
+<line x1="40" y1="420" x2="74" y2="420" stroke="#D9821C" stroke-width="2.5"/>
+<text x="82" y="424" font-size="12" font-weight="normal" text-anchor="start" fill="#333">napájení</text>
+<line x1="40" y1="440" x2="74" y2="440" stroke="#3B6FD8" stroke-width="2.5"/>
+<text x="82" y="444" font-size="12" font-weight="normal" text-anchor="start" fill="#333">řídicí signál (EN)</text>
+<line x1="240" y1="420" x2="274" y2="420" stroke="#2E8B57" stroke-width="2.5"/>
+<text x="282" y="424" font-size="12" font-weight="normal" text-anchor="start" fill="#333">I²C</text>
+<line x1="240" y1="440" x2="274" y2="440" stroke="#8E44AD" stroke-width="2.5"/>
+<text x="282" y="444" font-size="12" font-weight="normal" text-anchor="start" fill="#333">anténa (2,4 GHz)</text>
+<text x="1070" y="455" font-size="11" font-weight="normal" text-anchor="end" fill="#999">piny: firmware/sensor-node/src/main.cpp</text>
+</svg>

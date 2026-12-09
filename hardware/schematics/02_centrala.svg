@@ -1,0 +1,98 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1180" height="600" viewBox="0 0 1180 600" font-family="DejaVu Sans, Arial, Helvetica, sans-serif">
+<title>Schéma zapojení – zobrazovací panel (centrála)</title>
+<defs><marker id="aD9821C" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#D9821C"/></marker><marker id="sD9821C" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M10,0 L0,5 L10,10 z" fill="#D9821C"/></marker><marker id="a555555" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#555555"/></marker><marker id="s555555" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M10,0 L0,5 L10,10 z" fill="#555555"/></marker><marker id="a3B6FD8" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#3B6FD8"/></marker><marker id="s3B6FD8" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M10,0 L0,5 L10,10 z" fill="#3B6FD8"/></marker><marker id="a8E44AD" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#8E44AD"/></marker><marker id="s8E44AD" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M10,0 L0,5 L10,10 z" fill="#8E44AD"/></marker><marker id="a2E8B57" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#2E8B57"/></marker><marker id="s2E8B57" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M10,0 L0,5 L10,10 z" fill="#2E8B57"/></marker><marker id="a222222" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#222222"/></marker><marker id="s222222" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M10,0 L0,5 L10,10 z" fill="#222222"/></marker></defs>
+<rect width="100%" height="100%" fill="white"/>
+<text x="590" y="34" font-size="20" font-weight="bold" text-anchor="middle" fill="#222222">Zobrazovací panel (centrála) – blokové schéma zapojení</text>
+<text x="590" y="56" font-size="13" font-weight="normal" text-anchor="middle" fill="#666666">LaskaKit ESPink v3.6 + e-paper GDEM075F53 + Li-Pol 4000 mAh</text>
+<rect x="30" y="110" width="150" height="70" rx="8" fill="#FFF3E0" stroke="#D9821C" stroke-width="2"/>
+<text x="105.0" y="132.5" font-size="13" font-weight="bold" text-anchor="middle" fill="#222222">USB-C</text>
+<text x="105.0" y="151.5" font-size="12" font-weight="normal" text-anchor="middle" fill="#333">5 V: nabíjení,</text>
+<text x="105.0" y="168.5" font-size="12" font-weight="normal" text-anchor="middle" fill="#333">programování</text>
+<rect x="30" y="330" width="150" height="80" rx="8" fill="#FFF3E0" stroke="#D9821C" stroke-width="2"/>
+<text x="105.0" y="357.5" font-size="13" font-weight="bold" text-anchor="middle" fill="#222222">Li-Pol článek</text>
+<text x="105.0" y="376.5" font-size="12" font-weight="normal" text-anchor="middle" fill="#333">3,7 V · 4000 mAh</text>
+<text x="105.0" y="393.5" font-size="12" font-weight="normal" text-anchor="middle" fill="#333">konektor JST</text>
+<rect x="240" y="80" width="560" height="450" rx="12" fill="none" stroke="#888" stroke-width="1.5" stroke-dasharray="7 5"/>
+<text x="252" y="518" font-size="13" font-weight="bold" text-anchor="start" fill="#555">LaskaKit ESPink v3.6</text>
+<rect x="265" y="110" width="150" height="70" rx="8" fill="#FFF3E0" stroke="#D9821C" stroke-width="2"/>
+<text x="340.0" y="132.5" font-size="13" font-weight="bold" text-anchor="middle" fill="#222222">Nabíjecí obvod</text>
+<text x="340.0" y="151.5" font-size="12" font-weight="normal" text-anchor="middle" fill="#333">Li-Pol, součást desky</text>
+<text x="340.0" y="168.5" font-size="12" font-weight="normal" text-anchor="middle" fill="#333">proud 400 mA</text>
+<rect x="265" y="220" width="150" height="70" rx="8" fill="#FFF3E0" stroke="#D9821C" stroke-width="2"/>
+<text x="340.0" y="251.0" font-size="13" font-weight="bold" text-anchor="middle" fill="#222222">Stabilizátor</text>
+<text x="340.0" y="270.0" font-size="12" font-weight="normal" text-anchor="middle" fill="#333">3,3 V (na desce)</text>
+<rect x="265" y="400" width="150" height="70" rx="8" fill="#FFF3E0" stroke="#D9821C" stroke-width="2"/>
+<text x="340.0" y="431.0" font-size="13" font-weight="bold" text-anchor="middle" fill="#222222">Dělič napětí</text>
+<text x="340.0" y="450.0" font-size="12" font-weight="normal" text-anchor="middle" fill="#333">U_bat / U_pin = 1,77</text>
+<rect x="470" y="180" width="140" height="250" rx="8" fill="#E8F0FE" stroke="#3B6FD8" stroke-width="2"/>
+<text x="540.0" y="294.0" font-size="16" font-weight="bold" text-anchor="middle" fill="#222222">ESP32-S3</text>
+<text x="540.0" y="313.0" font-size="12" font-weight="normal" text-anchor="middle" fill="#333">MCU</text>
+<text x="540.0" y="330.0" font-size="12" font-weight="normal" text-anchor="middle" fill="#333">Wi-Fi 2,4 GHz</text>
+<rect x="650" y="105" width="140" height="77" rx="8" fill="#FFF3E0" stroke="#D9821C" stroke-width="2"/>
+<text x="720.0" y="131.0" font-size="13" font-weight="bold" text-anchor="middle" fill="#222222">Tranzistor</text>
+<text x="720.0" y="150.0" font-size="12" font-weight="normal" text-anchor="middle" fill="#333">spíná napájení</text>
+<text x="720.0" y="167.0" font-size="12" font-weight="normal" text-anchor="middle" fill="#333">e-paperu a µŠup</text>
+<rect x="715" y="260" width="70" height="190" rx="8" fill="#F4F4F4" stroke="#666666" stroke-width="2"/>
+<text x="750.0" y="342.5" font-size="13" font-weight="bold" text-anchor="middle" fill="#222222">FPC</text>
+<text x="750.0" y="361.5" font-size="12" font-weight="normal" text-anchor="middle" fill="#333">konektor</text>
+<text x="750.0" y="378.5" font-size="12" font-weight="normal" text-anchor="middle" fill="#333">displeje</text>
+<path d="M182,145 L263,145" fill="none" stroke="#D9821C" stroke-width="2" marker-end="url(#aD9821C)"/>
+<rect x="205.8" y="126.5" width="32.4" height="17.5" rx="3" fill="white" fill-opacity="0.92"/>
+<text x="222" y="138" font-size="10.5" font-weight="normal" text-anchor="middle" fill="#D9821C">VBUS</text>
+<path d="M340,182 L340,218" fill="none" stroke="#D9821C" stroke-width="2" marker-end="url(#aD9821C)"/>
+<rect x="323.8" y="190.5" width="32.4" height="17.5" rx="3" fill="white" fill-opacity="0.92"/>
+<text x="340" y="202" font-size="10.5" font-weight="normal" text-anchor="middle" fill="#D9821C">VBAT</text>
+<path d="M182,370 L220,370 L220,160 L263,160" fill="none" stroke="#D9821C" stroke-width="2" marker-end="url(#aD9821C)" marker-start="url(#sD9821C)"/>
+<path d="M220,255 L263,255" fill="none" stroke="#D9821C" stroke-width="2" marker-end="url(#aD9821C)"/>
+<path d="M220,370 L220,435 L263,435" fill="none" stroke="#D9821C" stroke-width="2" marker-end="url(#aD9821C)"/>
+<rect x="183.8" y="288.5" width="32.4" height="17.5" rx="3" fill="white" fill-opacity="0.92"/>
+<text x="200" y="300" font-size="10.5" font-weight="normal" text-anchor="middle" fill="#D9821C">VBAT</text>
+<path d="M417,255 L468,255" fill="none" stroke="#D9821C" stroke-width="2" marker-end="url(#aD9821C)"/>
+<rect x="428.9" y="235.5" width="26.3" height="17.5" rx="3" fill="white" fill-opacity="0.92"/>
+<text x="442" y="247" font-size="10.5" font-weight="normal" text-anchor="middle" fill="#D9821C">3V3</text>
+<path d="M417,435 L450,435 L450,400 L468,400" fill="none" stroke="#3B6FD8" stroke-width="2" marker-end="url(#a3B6FD8)"/>
+<rect x="281.2" y="478.5" width="117.6" height="17.5" rx="3" fill="white" fill-opacity="0.92"/>
+<text x="340" y="490" font-size="10.5" font-weight="normal" text-anchor="middle" fill="#3B6FD8">→ GPIO9 · ADC1_CH8</text>
+<path d="M580,178 L580,143 L648,143" fill="none" stroke="#3B6FD8" stroke-width="2" marker-end="url(#a3B6FD8)"/>
+<rect x="586.0" y="120.5" width="44.5" height="17.5" rx="3" fill="white" fill-opacity="0.92"/>
+<text x="590" y="132" font-size="10.5" font-weight="normal" text-anchor="start" fill="#3B6FD8">GPIO47</text>
+<path d="M750,184 L750,258" fill="none" stroke="#D9821C" stroke-width="2" marker-end="url(#aD9821C)"/>
+<rect x="736.9" y="212.5" width="26.3" height="17.5" rx="3" fill="white" fill-opacity="0.92"/>
+<text x="750" y="224" font-size="10.5" font-weight="normal" text-anchor="middle" fill="#D9821C">VCC</text>
+<path d="M612,280 L713,280" fill="none" stroke="#3B6FD8" stroke-width="2" marker-end="url(#a3B6FD8)"/>
+<text x="660" y="276" font-size="9.5" font-weight="normal" text-anchor="middle" fill="#3B6FD8">MOSI GPIO11</text>
+<path d="M612,306 L713,306" fill="none" stroke="#3B6FD8" stroke-width="2" marker-end="url(#a3B6FD8)"/>
+<text x="660" y="302" font-size="9.5" font-weight="normal" text-anchor="middle" fill="#3B6FD8">SCLK GPIO12</text>
+<path d="M612,332 L713,332" fill="none" stroke="#3B6FD8" stroke-width="2" marker-end="url(#a3B6FD8)"/>
+<text x="660" y="328" font-size="9.5" font-weight="normal" text-anchor="middle" fill="#3B6FD8">CS GPIO10</text>
+<path d="M612,358 L713,358" fill="none" stroke="#3B6FD8" stroke-width="2" marker-end="url(#a3B6FD8)"/>
+<text x="660" y="354" font-size="9.5" font-weight="normal" text-anchor="middle" fill="#3B6FD8">DC GPIO48</text>
+<path d="M612,384 L713,384" fill="none" stroke="#3B6FD8" stroke-width="2" marker-end="url(#a3B6FD8)"/>
+<text x="660" y="380" font-size="9.5" font-weight="normal" text-anchor="middle" fill="#3B6FD8">RST GPIO45</text>
+<path d="M713,410 L612,410" fill="none" stroke="#3B6FD8" stroke-width="2" marker-end="url(#a3B6FD8)"/>
+<text x="660" y="406" font-size="9.5" font-weight="normal" text-anchor="middle" fill="#3B6FD8">BUSY GPIO38</text>
+<rect x="870" y="230" width="270" height="250" rx="8" fill="#E9F6EC" stroke="#2E8B57" stroke-width="2"/>
+<text x="1005.0" y="317.5" font-size="14" font-weight="bold" text-anchor="middle" fill="#222222">E-paper GDEM075F53</text>
+<text x="1005.0" y="336.5" font-size="12" font-weight="normal" text-anchor="middle" fill="#333">7,5″ · 800 × 480 px</text>
+<text x="1005.0" y="353.5" font-size="12" font-weight="normal" text-anchor="middle" fill="#333">černá, bílá, červená, žlutá</text>
+<text x="1005.0" y="370.5" font-size="12" font-weight="normal" text-anchor="middle" fill="#333"></text>
+<text x="1005.0" y="387.5" font-size="12" font-weight="normal" text-anchor="middle" fill="#333">překreslení 12–20 s</text>
+<text x="1005.0" y="404.5" font-size="12" font-weight="normal" text-anchor="middle" fill="#333">bez napájení drží obraz</text>
+<path d="M787,355 L868,355" fill="none" stroke="#222222" stroke-width="4"/>
+<rect x="796.6" y="333.5" width="62.8" height="17.5" rx="3" fill="white" fill-opacity="0.92"/>
+<text x="828" y="345" font-size="10.5" font-weight="normal" text-anchor="middle" fill="#222222">FPC kabel</text>
+<text x="870" y="515" font-size="11.5" font-weight="normal" text-anchor="start" fill="#333">SPI2_HOST, 10 MHz · BUSY je vstup do ESP32</text>
+<path d="M500,178 L500,112" fill="none" stroke="#8E44AD" stroke-width="2"/>
+<path d="M485,98 L500,112 L515,98" fill="none" stroke="#8E44AD" stroke-width="2"/>
+<rect x="276.2" y="88" width="205.8" height="18" rx="3" fill="white" fill-opacity="0.92"/>
+<text x="478" y="100" font-size="11" font-weight="normal" text-anchor="end" fill="#8E44AD">ESP-NOW kanál 1 + Wi-Fi (HTTPS)</text>
+<line x1="40" y1="548" x2="74" y2="548" stroke="#D9821C" stroke-width="2.5"/>
+<text x="82" y="552" font-size="12" font-weight="normal" text-anchor="start" fill="#333">napájení</text>
+<line x1="40" y1="568" x2="74" y2="568" stroke="#3B6FD8" stroke-width="2.5"/>
+<text x="82" y="572" font-size="12" font-weight="normal" text-anchor="start" fill="#333">signál / data</text>
+<line x1="240" y1="548" x2="274" y2="548" stroke="#8E44AD" stroke-width="2.5"/>
+<text x="282" y="552" font-size="12" font-weight="normal" text-anchor="start" fill="#333">anténa (2,4 GHz)</text>
+<line x1="240" y1="568" x2="274" y2="568" stroke="#222222" stroke-width="2.5"/>
+<text x="282" y="572" font-size="12" font-weight="normal" text-anchor="start" fill="#333">kabel displeje</text>
+<text x="1150" y="585" font-size="11" font-weight="normal" text-anchor="end" fill="#999">piny: firmware/central-station (EPD_CONFIG_ESPINK_V3, main.cpp)</text>
+</svg>

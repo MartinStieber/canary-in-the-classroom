@@ -1,0 +1,106 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1160" height="560" viewBox="0 0 1160 560" font-family="DejaVu Sans, Arial, Helvetica, sans-serif">
+<title>Blokové schéma systému – Monitor kvality vzduchu v učebnách</title>
+<defs><marker id="aD9821C" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#D9821C"/></marker><marker id="sD9821C" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M10,0 L0,5 L10,10 z" fill="#D9821C"/></marker><marker id="a555555" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#555555"/></marker><marker id="s555555" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M10,0 L0,5 L10,10 z" fill="#555555"/></marker><marker id="a3B6FD8" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#3B6FD8"/></marker><marker id="s3B6FD8" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M10,0 L0,5 L10,10 z" fill="#3B6FD8"/></marker><marker id="a8E44AD" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#8E44AD"/></marker><marker id="s8E44AD" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M10,0 L0,5 L10,10 z" fill="#8E44AD"/></marker><marker id="a2E8B57" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#2E8B57"/></marker><marker id="s2E8B57" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M10,0 L0,5 L10,10 z" fill="#2E8B57"/></marker><marker id="a222222" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#222222"/></marker><marker id="s222222" viewBox="0 0 10 10" refX="1" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M10,0 L0,5 L10,10 z" fill="#222222"/></marker></defs>
+<rect width="100%" height="100%" fill="white"/>
+<text x="580" y="34" font-size="20" font-weight="bold" text-anchor="middle" fill="#222222">Blokové schéma systému</text>
+<text x="580" y="56" font-size="13" font-weight="normal" text-anchor="middle" fill="#666666">3 čidlové uzly v učebnách · 1 bateriový zobrazovací panel · volitelný cloud</text>
+<rect x="30" y="90" width="380" height="120" rx="12" fill="none" stroke="#888" stroke-width="1.5" stroke-dasharray="7 5"/>
+<text x="42" y="110" font-size="13" font-weight="bold" text-anchor="start" fill="#555">Učebna 1 · čidlový uzel 1</text>
+<rect x="50" y="124" width="100" height="70" rx="8" fill="#FFF3E0" stroke="#D9821C" stroke-width="2"/>
+<text x="100.0" y="155.0" font-size="13" font-weight="bold" text-anchor="middle" fill="#222222">USB 5 V</text>
+<text x="100.0" y="174.0" font-size="12" font-weight="normal" text-anchor="middle" fill="#333">adaptér 230 V</text>
+<rect x="185" y="124" width="105" height="70" rx="8" fill="#E8F0FE" stroke="#3B6FD8" stroke-width="2"/>
+<text x="237.5" y="155.0" font-size="13" font-weight="bold" text-anchor="middle" fill="#222222">ESP32</text>
+<text x="237.5" y="174.0" font-size="12" font-weight="normal" text-anchor="middle" fill="#333">DevKit</text>
+<rect x="320" y="124" width="75" height="70" rx="8" fill="#E9F6EC" stroke="#2E8B57" stroke-width="2"/>
+<text x="357.5" y="155.0" font-size="13" font-weight="bold" text-anchor="middle" fill="#222222">SCD41</text>
+<text x="357.5" y="174.0" font-size="12" font-weight="normal" text-anchor="middle" fill="#333">CO₂, T, RH</text>
+<path d="M150,159 L183,159" fill="none" stroke="#D9821C" stroke-width="2" marker-end="url(#aD9821C)"/>
+<path d="M290,159 L318,159" fill="none" stroke="#2E8B57" stroke-width="2" marker-end="url(#a2E8B57)" marker-start="url(#s2E8B57)"/>
+<rect x="290.9" y="136.5" width="26.3" height="17.5" rx="3" fill="white" fill-opacity="0.92"/>
+<text x="304" y="148" font-size="10.5" font-weight="normal" text-anchor="middle" fill="#2E8B57">I²C</text>
+<path d="M475,150 L412,150" fill="none" stroke="#8E44AD" stroke-width="2" stroke-dasharray="7 5" marker-end="url(#a8E44AD)"/>
+<rect x="30" y="230" width="380" height="120" rx="12" fill="none" stroke="#888" stroke-width="1.5" stroke-dasharray="7 5"/>
+<text x="42" y="250" font-size="13" font-weight="bold" text-anchor="start" fill="#555">Učebna 2 · čidlový uzel 2</text>
+<rect x="50" y="264" width="100" height="70" rx="8" fill="#FFF3E0" stroke="#D9821C" stroke-width="2"/>
+<text x="100.0" y="295.0" font-size="13" font-weight="bold" text-anchor="middle" fill="#222222">USB 5 V</text>
+<text x="100.0" y="314.0" font-size="12" font-weight="normal" text-anchor="middle" fill="#333">adaptér 230 V</text>
+<rect x="185" y="264" width="105" height="70" rx="8" fill="#E8F0FE" stroke="#3B6FD8" stroke-width="2"/>
+<text x="237.5" y="295.0" font-size="13" font-weight="bold" text-anchor="middle" fill="#222222">ESP32</text>
+<text x="237.5" y="314.0" font-size="12" font-weight="normal" text-anchor="middle" fill="#333">DevKit</text>
+<rect x="320" y="264" width="75" height="70" rx="8" fill="#E9F6EC" stroke="#2E8B57" stroke-width="2"/>
+<text x="357.5" y="295.0" font-size="13" font-weight="bold" text-anchor="middle" fill="#222222">SCD41</text>
+<text x="357.5" y="314.0" font-size="12" font-weight="normal" text-anchor="middle" fill="#333">CO₂, T, RH</text>
+<path d="M150,299 L183,299" fill="none" stroke="#D9821C" stroke-width="2" marker-end="url(#aD9821C)"/>
+<path d="M290,299 L318,299" fill="none" stroke="#2E8B57" stroke-width="2" marker-end="url(#a2E8B57)" marker-start="url(#s2E8B57)"/>
+<rect x="290.9" y="276.5" width="26.3" height="17.5" rx="3" fill="white" fill-opacity="0.92"/>
+<text x="304" y="288" font-size="10.5" font-weight="normal" text-anchor="middle" fill="#2E8B57">I²C</text>
+<path d="M475,290 L412,290" fill="none" stroke="#8E44AD" stroke-width="2" stroke-dasharray="7 5" marker-end="url(#a8E44AD)"/>
+<rect x="30" y="370" width="380" height="120" rx="12" fill="none" stroke="#888" stroke-width="1.5" stroke-dasharray="7 5"/>
+<text x="42" y="390" font-size="13" font-weight="bold" text-anchor="start" fill="#555">Učebna 3 · čidlový uzel 3</text>
+<rect x="50" y="404" width="100" height="70" rx="8" fill="#FFF3E0" stroke="#D9821C" stroke-width="2"/>
+<text x="100.0" y="435.0" font-size="13" font-weight="bold" text-anchor="middle" fill="#222222">USB 5 V</text>
+<text x="100.0" y="454.0" font-size="12" font-weight="normal" text-anchor="middle" fill="#333">adaptér 230 V</text>
+<rect x="185" y="404" width="105" height="70" rx="8" fill="#E8F0FE" stroke="#3B6FD8" stroke-width="2"/>
+<text x="237.5" y="435.0" font-size="13" font-weight="bold" text-anchor="middle" fill="#222222">ESP32</text>
+<text x="237.5" y="454.0" font-size="12" font-weight="normal" text-anchor="middle" fill="#333">DevKit</text>
+<rect x="320" y="404" width="75" height="70" rx="8" fill="#E9F6EC" stroke="#2E8B57" stroke-width="2"/>
+<text x="357.5" y="435.0" font-size="13" font-weight="bold" text-anchor="middle" fill="#222222">SCD41</text>
+<text x="357.5" y="454.0" font-size="12" font-weight="normal" text-anchor="middle" fill="#333">CO₂, T, RH</text>
+<path d="M150,439 L183,439" fill="none" stroke="#D9821C" stroke-width="2" marker-end="url(#aD9821C)"/>
+<path d="M290,439 L318,439" fill="none" stroke="#2E8B57" stroke-width="2" marker-end="url(#a2E8B57)" marker-start="url(#s2E8B57)"/>
+<rect x="290.9" y="416.5" width="26.3" height="17.5" rx="3" fill="white" fill-opacity="0.92"/>
+<text x="304" y="428" font-size="10.5" font-weight="normal" text-anchor="middle" fill="#2E8B57">I²C</text>
+<path d="M475,430 L412,430" fill="none" stroke="#8E44AD" stroke-width="2" stroke-dasharray="7 5" marker-end="url(#a8E44AD)"/>
+<path d="M475,150 L475,430" fill="none" stroke="#8E44AD" stroke-width="2" stroke-dasharray="7 5"/>
+<path d="M475,195 L558,195" fill="none" stroke="#8E44AD" stroke-width="2" stroke-dasharray="7 5" marker-end="url(#a8E44AD)"/>
+<rect x="471.0" y="75" width="119.4" height="19" rx="3" fill="white" fill-opacity="0.92"/>
+<text x="475" y="88" font-size="12" font-weight="bold" text-anchor="start" fill="#8E44AD">ESP-NOW, kanál 1</text>
+<rect x="471.0" y="94" width="205.8" height="18" rx="3" fill="white" fill-opacity="0.92"/>
+<text x="475" y="106" font-size="11" font-weight="normal" text-anchor="start" fill="#8E44AD">panel → REQ, uzel → RESP / HIST</text>
+<rect x="540" y="120" width="300" height="280" rx="12" fill="none" stroke="#888" stroke-width="1.5" stroke-dasharray="7 5"/>
+<text x="552" y="140" font-size="13" font-weight="bold" text-anchor="start" fill="#555">Zobrazovací panel (centrála)</text>
+<rect x="560" y="160" width="260" height="70" rx="8" fill="#E8F0FE" stroke="#3B6FD8" stroke-width="2"/>
+<text x="690.0" y="191.5" font-size="14" font-weight="bold" text-anchor="middle" fill="#222222">LaskaKit ESPink v3.6</text>
+<text x="690.0" y="210.5" font-size="12" font-weight="normal" text-anchor="middle" fill="#333">ESP32-S3 · deep sleep, buzení á 10 min</text>
+<rect x="560" y="300" width="125" height="80" rx="8" fill="#E9F6EC" stroke="#2E8B57" stroke-width="2"/>
+<text x="622.5" y="327.5" font-size="13" font-weight="bold" text-anchor="middle" fill="#222222">E-paper 7,5″</text>
+<text x="622.5" y="346.5" font-size="12" font-weight="normal" text-anchor="middle" fill="#333">800 × 480</text>
+<text x="622.5" y="363.5" font-size="12" font-weight="normal" text-anchor="middle" fill="#333">4 barvy</text>
+<rect x="700" y="300" width="120" height="80" rx="8" fill="#FFF3E0" stroke="#D9821C" stroke-width="2"/>
+<text x="760.0" y="327.5" font-size="13" font-weight="bold" text-anchor="middle" fill="#222222">Li-Pol</text>
+<text x="760.0" y="346.5" font-size="12" font-weight="normal" text-anchor="middle" fill="#333">3,7 V</text>
+<text x="760.0" y="363.5" font-size="12" font-weight="normal" text-anchor="middle" fill="#333">4000 mAh</text>
+<path d="M622,232 L622,298" fill="none" stroke="#3B6FD8" stroke-width="2" marker-end="url(#a3B6FD8)"/>
+<rect x="608.4" y="258" width="27.1" height="18" rx="3" fill="white" fill-opacity="0.92"/>
+<text x="622" y="270" font-size="11" font-weight="normal" text-anchor="middle" fill="#3B6FD8">SPI</text>
+<path d="M760,298 L760,232" fill="none" stroke="#D9821C" stroke-width="2" marker-end="url(#aD9821C)"/>
+<rect x="743.2" y="258" width="33.5" height="18" rx="3" fill="white" fill-opacity="0.92"/>
+<text x="760" y="270" font-size="11" font-weight="normal" text-anchor="middle" fill="#D9821C">VBAT</text>
+<rect x="900" y="120" width="230" height="280" rx="12" fill="none" stroke="#888" stroke-width="1.5" stroke-dasharray="7 5"/>
+<text x="912" y="140" font-size="13" font-weight="bold" text-anchor="start" fill="#555">Cloud (bonus)</text>
+<rect x="920" y="160" width="190" height="70" rx="8" fill="#F4F4F4" stroke="#666666" stroke-width="2"/>
+<text x="1015.0" y="191.0" font-size="13" font-weight="bold" text-anchor="middle" fill="#222222">Wi-Fi AP</text>
+<text x="1015.0" y="210.0" font-size="12" font-weight="normal" text-anchor="middle" fill="#333">IoT síť školy</text>
+<rect x="920" y="250" width="190" height="60" rx="8" fill="#F3E8FD" stroke="#8E44AD" stroke-width="2"/>
+<text x="1015.0" y="276.0" font-size="13" font-weight="bold" text-anchor="middle" fill="#222222">Cloudflare Worker</text>
+<text x="1015.0" y="295.0" font-size="12" font-weight="normal" text-anchor="middle" fill="#333">+ databáze D1</text>
+<rect x="920" y="330" width="190" height="55" rx="8" fill="#F3E8FD" stroke="#8E44AD" stroke-width="2"/>
+<text x="1015.0" y="362.0" font-size="13" font-weight="bold" text-anchor="middle" fill="#222222">Webový dashboard</text>
+<path d="M822,195 L918,195" fill="none" stroke="#8E44AD" stroke-width="2" stroke-dasharray="7 5" marker-end="url(#a8E44AD)"/>
+<rect x="835.5" y="174.5" width="68.9" height="17.5" rx="3" fill="white" fill-opacity="0.92"/>
+<text x="870" y="186" font-size="10.5" font-weight="normal" text-anchor="middle" fill="#8E44AD">HTTPS POST</text>
+<rect x="850.8" y="202.5" width="38.5" height="17.5" rx="3" fill="white" fill-opacity="0.92"/>
+<text x="870" y="214" font-size="10.5" font-weight="normal" text-anchor="middle" fill="#8E44AD">á 6 h</text>
+<path d="M1015,232 L1015,248" fill="none" stroke="#8E44AD" stroke-width="2" marker-end="url(#a8E44AD)"/>
+<path d="M1015,312 L1015,328" fill="none" stroke="#222222" stroke-width="2" marker-end="url(#a222222)"/>
+<line x1="40" y1="520" x2="74" y2="520" stroke="#D9821C" stroke-width="2.5"/>
+<text x="82" y="524" font-size="12" font-weight="normal" text-anchor="start" fill="#333">napájení</text>
+<line x1="40" y1="540" x2="74" y2="540" stroke="#2E8B57" stroke-width="2.5"/>
+<text x="82" y="544" font-size="12" font-weight="normal" text-anchor="start" fill="#333">I²C</text>
+<line x1="240" y1="520" x2="274" y2="520" stroke="#3B6FD8" stroke-width="2.5"/>
+<text x="282" y="524" font-size="12" font-weight="normal" text-anchor="start" fill="#333">SPI</text>
+<line x1="240" y1="540" x2="274" y2="540" stroke="#8E44AD" stroke-width="2.5" stroke-dasharray="7 5"/>
+<text x="282" y="544" font-size="12" font-weight="normal" text-anchor="start" fill="#333">rádiové spojení (2,4 GHz)</text>
+<text x="1130" y="540" font-size="11" font-weight="normal" text-anchor="end" fill="#999">canary-in-the-classroom · LET 2026</text>
+</svg>
