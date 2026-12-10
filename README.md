@@ -38,6 +38,8 @@ Jako kanárek v dole: dřív než se začneme dusit, dá vědět, že je čas ot
 | Prezentace | Romana Seidlerová |
 | Dokumentace | Vladimíra Rošteková, Kateřina Hoffmannová |
 | Datová analýza | Martin Vašíček, Sebastian Černý, Štěpán Velc |
+| Nasazení systému | Adrian Jiřík |
+
 
 ## Jak buildit
 
