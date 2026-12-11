@@ -31,14 +31,15 @@ Jako kanárek v dole: dřív než se začneme dusit, dá vědět, že je čas ot
 
 ## Tým
 
-| Oblast | Kdo |
+| Role | Kdo |
 |---|---|
+| Vedoucí týmu, integrace a architektura systému | Martin Stieber |
 | Firmware | Martin Stieber, Jakub Oriniak |
-| 3D tisk / konstrukce | David Vavroušek, Štěpán Zelníček |
-| Prezentace | Romana Seidlerová |
-| Dokumentace | Vladimíra Rošteková, Kateřina Hoffmannová |
-| Datová analýza | Martin Vašíček, Sebastian Černý, Štěpán Velc |
 | Nasazení systému | Adrian Jiřík |
+| Analýza dat | Martin Vašíček, Štěpán Velc, Sebastian Černý |
+| Mechanická konstrukce a 3D tisk | David Vavroušek, Štěpán Zelníček |
+| Dokumentace | Vladimíra Rošteková, Kateřina Hoffmannová |
+| Prezentace | Romana Seidlerová |
 
 
 ## Jak buildit
