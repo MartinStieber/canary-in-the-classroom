@@ -55,9 +55,9 @@ Schéma zapojení viz `../../hardware/`.
 
 ---
 
-## Stav a TODO (k 2026-12-03)
+## Stav a TODO (k 2026-12-11)
 
-**Hotovo** (podle kódu v repu, na skutečném panelu s uzly zatím neověřeno): ovladač displeje, dashboard (cs/en), `EspNowManager` (REQ/RESP/HIST, až 3 pokusy, stav uzlů v NVS, historie předchozího běhu uzlu po jeho restartu), měření baterie s hysterezí, výzvou k nabití a zálohou bez kalibrace ADC, deep sleep s kompenzací délky cyklu, překreslování po 30 min nebo při změně, `CloudUploader` (Wi-Fi + HTTPS, `ack` v NVS, opakování po chybě), hodiny z `server_unix`.
+**Hotovo** (ověřeno v reálném nasazení 4.–10. 12. 2026 se třemi uzly v SE3.142, SE3.146 a SE3.147): ovladač displeje, dashboard (cs/en), `EspNowManager` (REQ/RESP/HIST, až 3 pokusy, stav uzlů v NVS, historie předchozího běhu uzlu po jeho restartu), měření baterie s hysterezí, výzvou k nabití a zálohou bez kalibrace ADC, deep sleep s kompenzací délky cyklu, překreslování po 30 min nebo při změně, `CloudUploader` (Wi-Fi + HTTPS, `ack` v NVS, opakování po chybě), hodiny z `server_unix`.
 
 - [x] **Baterie, pin a dělič:** GPIO9 a poměr 1,769 ověřené podle schématu ESPink v3.6 (R20 1 M / R21 1,3 M). Zbývá kontrola multimetrem na skutečné desce.
 - [x] **MAC adresy:** skutečné MAC desek jsou v `let_proto.hpp` (tabulka v [README `common`](../common/README.md#mac-adresy)).
@@ -68,10 +68,10 @@ Schéma zapojení viz `../../hardware/`.
 - [x] **Jazyk displeje (cs/en):** nastavuje se na webovém dashboardu, server ho posílá v odpovědi na ingest (`"lang"`), `CloudUploader` ho uloží do NVS (jen při změně) a `CloudUploader::language()` ho čte. Texty jsou v `dashboard_render.cpp` (`kStringsCs`, `kStringsEn`).
 - [x] **Zastaralé měření:** `LET_E_STALE` nebo `age_s` > 120 s = "chyba čidla" (stejně jako webový dashboard). Neúplná historie se zarovná k "teď" a chybějící sloty jsou v grafu mezera.
 - [ ] **Po podpětí** se panel podle kódu budí dál každých 10 min, jen aby změřil baterii. Zvážit delší spánek (DECISIONS bod 6).
-- [ ] **ESP-NOW vůči druhému týmu:** kanál (`CHANNEL` = 1) a šifrování (`peerInfo.encrypt = false`) domluvit s druhým týmem.
+- [x] **ESP-NOW vůči druhému týmu:** kanál 1 (`CHANNEL`) koordinovaný s druhým týmem, bez šifrování (`peerInfo.encrypt = false`), filtrování podle `team_id` a MAC.
 - [ ] **Měření odběru** (společně s rolí "Napájení a měření"): spánek (≈ 25 µA) a cyklus s překreslením (≈ 0,31 mAh) změřeny 2026-12-02, zbývá cyklus jen se syncem a samotné nahrání. Viz kapitola "Energetická bilance".
-- [ ] **Integrační test** se skutečnými uzly. Panel s uzly 1 a 2 (`sensor-node`) komunikuje a nahrává od 2. 12. 2026. Zbývá ověřit scénáře z [README `common`](../common/README.md#co-ověřit-při-prvním-propojení) a [restart uzlu s frontou `prev`](../c3-dummy-node/README.md#test-restartu-uzlu); uzel 3 (`c3-dummy-node`) zatím není zapojený.
-- [ ] **Uzel 2 se často restartuje** (podle serveru 2. a 3. 12. asi 8× za den). Po aktualizaci firmwaru uzlů je příčina vidět v okně Diagnostika.
+- [x] **Integrace se skutečnými uzly:** panel komunikoval se všemi třemi uzly (`sensor-node`) a nahrával na server během nasazení 4.–10. 12. 2026 (pokrytí daty 99 / 84 / 93 %). Jednotlivé scénáře z [README `common`](../common/README.md#co-ověřit-při-prvním-propojení) a [restart uzlu s frontou `prev`](../c3-dummy-node/README.md#test-restartu-uzlu) ručně zvlášť neověřeny.
+- [ ] **Uzel 2 (SE3.146) se často restartuje:** během nasazení 58 restartů (pokrytí dat 84 %), po každém se sám znovu připojil. Příčina je vidět v okně Diagnostika (`reset_reason`); doporučeno prověřit USB adaptér a kabeláž.
 - [ ] Zkontrolovat zbývající zásobník hlavního tasku (`uxTaskGetStackHighWaterMark`), výchozí je 3584 B.
 - [ ] **Cloud:** viz [TODO (cloud)](#todo-cloud).
 
@@ -79,7 +79,7 @@ Schéma zapojení viz `../../hardware/`.
 
 ## Cloud (Cloudflare)
 
-Bonus ze zadání (bod 8): ukládat data na cloud pro pozdější analýzu (bod 9). Kapitola vznikla jako návrh (2026-11-28) a **je implementovaná**: panel v `components/espnow_manager/` (`CloudUploader`, `UploadSchedule`, `panel_clock`, podrobnosti v jeho [README](components/espnow_manager/README.md#nahrávání-na-server)), server ve [`server-dashboard`](../server-dashboard/). Na skutečné síti v učebnách zatím neověřeno.
+Bonus ze zadání (bod 8): ukládat data na cloud pro pozdější analýzu (bod 9). Kapitola vznikla jako návrh (2026-11-28) a **je implementovaná**: panel v `components/espnow_manager/` (`CloudUploader`, `UploadSchedule`, `panel_clock`, podrobnosti v jeho [README](components/espnow_manager/README.md#nahrávání-na-server)), server ve [`server-dashboard`](../server-dashboard/). Ověřeno během nasazení 4.–10. 12. 2026 (analýza vychází z exportu serveru).
 
 ### Architektura
 
@@ -96,7 +96,7 @@ Bonus ze zadání (bod 8): ukládat data na cloud pro pozdější analýzu (bod 
 | Kdo nahrává | **Panel** | Uzly mají ESP-NOW napevno na kanálu 1. Po připojení k Wi-Fi AP by radio muselo přejít na kanál AP a ESP-NOW by přestalo sedět. Panel po `espnow.end()` radio stejně nepoužívá. |
 | Kdy | Po překreslení displeje, jen každých N cyklů | Čerstvost displeje se hodnotí, cloud je bonus. Wi-Fi se tak nepřekrývá s displejem (`dashboard.end()` předtím). |
 | Co nahrávat | Hlavně **10min sloty historie** (`boot_id` + `seq` + CO₂) a stav panelu | Uzel drží 24 h, takže stačí nahrávat dávkově. Poslední měření je v historii za max. 10 min stejně. |
-| Formát | JSON přes HTTPS POST | Worker ho zpracuje bez knihoven a jde ho ladit přes `curl`. Plná dávka (3 × 144 hodnot) je řádově 3 KB. |
+| Formát | JSON přes HTTPS POST | Worker ho zpracuje bez knihoven a jde ho ladit přes `curl`. Plná dávka (3 × 144 hodnot) je kolem 3,5 kB. |
 | Uložení | D1 (SQLite) | Dotazy pro analýzu (doba nad 1000 a 1500 ppm, nárůst) jsou SQL. |
 | Duplicity | Klíč `(team, node_id, boot_id, seq)` + `INSERT OR IGNORE` | Opakované odeslání téže dávky je bezpečné. |
 
@@ -164,11 +164,11 @@ Přepočet na den (144 cyklů, překreslení každý 3. cyklus, využitelných ~
 | Cykly jen se syncem (odhad níže) | 96 × 0,042 mAh | 4,0 mAh |
 | Nahrání (odhad níže) | 4 × 0,2 mAh | 0,8 mAh |
 | Deep sleep (naměřeno) | 25 µA × 24 h | 0,6 mAh |
-| **Celkem** | | **≈ 20 mAh/den → ≈ 165 dní** |
+| **Celkem** | | **≈ 20,3 mAh/den → ≈ 167 dní** |
 
 Při překreslení v každém cyklu (např. CO₂ kolísá kolem prahu) vychází ~46 mAh/den, tedy ~74 dní.
 
-Zbývá změřit: cyklus jen se syncem (bez překreslení) a cyklus s nahráním zvlášť. Nebylo ověřeno, jestli naměřený 22s cyklus neobsahoval i nahrání (první probuzení po zapnutí nahrává před překreslením).
+Zbývá změřit: cyklus jen se syncem (bez překreslení) a cyklus s nahráním zvlášť. Naměřený 22s cyklus byl první po zapnutí, takže obsahoval i úvodní nahrání (to probíhá před překreslením); hodnota 0,31 mAh je tedy pro běžné překreslení spíš horní odhad.
 
 #### Původní odhad (před měřením)
 
@@ -329,8 +329,8 @@ Složka [`firmware/server-dashboard/`](../server-dashboard/) (TypeScript Worker,
 - [x] Nahrávání v panelu (`CloudUploader`, `secrets.example.h`, zapojení do `main.cpp`).
 - [x] Historie předchozího běhu uzlu (`"prev"`) se po jeho restartu nahraje a po potvrzení smaže; fronta 2 předchozích běhů na uzel, při plné frontě se zahodí nejnovější.
 - [x] Doplnit `secrets.h` (Wi-Fi, URL Workeru, token) a první nahrání ze skutečného panelu (od 2. 12. 2026).
-- [ ] IoT síť v učebnách: zabezpečení, registrace MAC, přístup ven na 443.
+- [x] Nahrávání z místa nasazení funguje (data za 4.–10. 12. 2026 jsou na serveru).
 - [ ] Změřit drift RTC za 6 h na desce (čas přes deep sleep přežije podle dokumentace) a ověřit, jestli je `dashboard.end()` bezpečné volat dvakrát (`main.cpp` to při nahrání po překreslení dělá).
 - [ ] Změřit odběr samotného nahrání (spánek a cyklus s překreslením změřeny 2026-12-02, viz Energetická bilance), podle toho upravit `kUploadEveryCycles`.
 - [ ] Změřit paměť (halda) při TLS spojení.
-- [ ] Doplnit do dokumentace pro hodnocení (změřená energetická bilance místo odhadu, popis protokolu cloudu).
+- [x] Doplnit do dokumentace pro hodnocení (změřená energetická bilance, popis protokolu cloudu), viz technická dokumentace projektu.

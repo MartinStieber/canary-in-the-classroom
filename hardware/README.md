@@ -82,7 +82,7 @@ Měřeno na bočníku: ve spánku asi **25 µA**, jeden cyklus s překreslením 
 
 - Připojené kabelem µŠup (JST-SH, 4 piny: 3V3, GND, SDA, SCL), nic se nepájí.
 - Komunikuje po **I²C**: SDA = **GPIO21**, SCL = **GPIO22**, 100 kHz, adresa čidla **0x62**.
-- Měří CO₂ (fotoakustickým NDIR), teplotu a vlhkost, nový vzorek dává každých 5 s. Když 30 s nepřijde platný vzorek, firmware měření znovu spustí, případně resetuje sběrnici I²C. Celá deska se nerestartuje, protože by přišla o 24h historii v RAM.
+- Měří CO₂ (fotoakustickým NDIR), teplotu a vlhkost, nový vzorek dává každých 5 s. Když 30 s nepřijde platný vzorek, firmware měření znovu spustí, od druhého pokusu i s resetem sběrnice I²C; pokusy se opakují s rostoucím odstupem (nejvýše po 5 min). Celá deska se nerestartuje, protože by přišla o 24h historii v RAM.
 - ESP32 se za provozu (hlavně kvůli Wi-Fi) zahřívá. Proto je SCD41 v krabičce **tepelně oddělené** od desky a má vlastní větrání, jinak by ukazovalo vyšší teplotu a nižší vlhkost.
 
 ### Rádio

@@ -5,7 +5,7 @@ Server pro data z panelu: **Cloudflare Worker + D1 (SQLite)**.
 **Dashboard: https://canary.huhahuh.workers.dev** · panel posílá na `https://canary.huhahuh.workers.dev/v1/ingest`
  Přijímá dávky z panelu ([`central-station`](../central-station/)), ukládá je, vystavuje export pro analýzu a dashboard „Kanárek ve třídě“.
 
-> **Stav (k 2026-12-03):** Worker, schéma, dashboard a testy jsou hotové a ověřené lokálně (`wrangler dev`, 67 testů). Nasazuje se automaticky z `main` přes GitHub Actions (viz [Nasazení](#nasazení-na-cloudflare)); D1 databáze v Cloudflare existuje. Otevřené otázky: [`DECISIONS.md`](../../DECISIONS.md) body 2, 3, 5 a 7, plus [Rozhodnout s týmem](#rozhodnout-s-týmem) níže.
+> **Stav (k 2026-12-11):** Worker, schéma, dashboard a testy jsou hotové (`wrangler dev`, 67 testů) a server běžel během reálného nasazení 4.–10. 12. 2026. Nasazuje se automaticky z `main` přes GitHub Actions (viz [Nasazení](#nasazení-na-cloudflare)); D1 databáze v Cloudflare existuje. Otevřené otázky: [`DECISIONS.md`](../../DECISIONS.md) body 2, 3, 5 a 7, plus [Rozhodnout s týmem](#rozhodnout-s-týmem) níže.
 
 ```
  uzly ──ESP-NOW──► panel ──HTTPS POST (JSON)──► Worker ──► D1
@@ -158,7 +158,7 @@ Statické soubory v `public/` (HTML, CSS, ES moduly, **bez build kroku a bez kni
 | **Filtr** | 24 h / 7 dní / 30 dní / vše / vlastní data, „jen vyučování“ (po–pá 7:30–15:30), výběr učeben. Platí pro graf i analýzu, ukládá se do adresy (dá se sdílet odkaz). |
 | **Průběh** | Graf s pásmy 1000/1500 ppm, kurzor s hodnotami všech učeben, přiblížení tažením (dvojklik zpět), šipky na klávesnici, tabulka hodinových průměrů. |
 | **Analýza** | Automatické postřehy z dat, souhrn (průměr, medián, 95. percentil, maximum, čas nad 1000/1500, nejdelší úsek nad limitem, počet vyvětrání, pokrytí daty), podíl času v pásmech, seznam epizod nad limitem a vyvětrání (klik = přiblížit v grafu), týdenní profil (den × hodina). |
-| **Systém** | Baterie panelu a **odhad výdrže z trendu** (pro srovnání: naměřená spotřeba panelu dává ≈ 165 dní, viz [Energetická bilance](../central-station/README.md#energetická-bilance)), úspěšnost výměn s uzly, dostupnost a restarty uzlů, log nahrání. |
+| **Systém** | Baterie panelu a **odhad výdrže z trendu** (pro srovnání: naměřená spotřeba panelu dává ≈ 167 dní, viz [Energetická bilance](../central-station/README.md#energetická-bilance)), úspěšnost výměn s uzly, dostupnost a restarty uzlů, log nahrání. |
 | **Export** | CSV/JSON ke stažení, ukázky pro Python, curl a Excel. |
 | **Nastavení** (ozubené kolo) | Jazyk dashboardu a panelu, tlačítko **Otevřít diagnostiku**. |
 | **Diagnostika** (okno z Nastavení) | Restarty uzlů z `/v1/boots`: souhrn po učebnách (počet restartů, z toho pádů, poslední start a důvod), časová osa (učebna × čas, tvar a barva značky podle skupiny důvodu: pád/watchdog, napájení, reset tlačítkem/USB/software, neznámý), tabulka všech startů s důvodem, dobou předchozího běhu a `boot_id`. Rozsah 7/30/90 dní/rok. Kód v `public/js/diagnostics.js`. |
@@ -233,5 +233,5 @@ Od 1. 9. 2026 D1 na free plánu po překročení denního limitu vrací chyby a�
 - [x] Automatické nasazení z GitHubu, D1 databáze.
 - [x] GitHub secrets a první nasazení (https://canary.huhahuh.workers.dev).
 - [x] Diagnostika restartů uzlů (`node_boots`, `/v1/boots`, okno v Nastavení).
-- [ ] Ověřit, že IoT síť v učebnách pustí panel ven na 443 k `*.workers.dev`.
+- [x] Panel nahrával z místa nasazení na `*.workers.dev` (4.–10. 12. 2026).
 - [ ] Skutečná data z panelu chodí od 2. 12. 2026: zkontrolovat časy slotů proti hodinám (±10 min).

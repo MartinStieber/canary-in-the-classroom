@@ -251,7 +251,7 @@ if (plan.due()) {
 - Za každý uzel aktuální měření, `uptime_s` a `reset_reason` (text podle `CLOUD_RST_*`, jen když ho uzel poslal), nebo `"online": false`, když neodpověděl.
 - Historie jen u uzlů s `history_valid` (server bere poslední slot jako „teď“) a jen sloty, které server ještě nepotvrdil.
 - Potvrzení (`ack`: `boot_id` + `last_seq`) se ukládá do NVS, namespace `cloud`, klíče `n1_up` až `n3_up`. Po restartu uzlu (jiné `boot_id`) se posílá jeho nová historie celá.
-- Plná dávka (3 × 144 slotů) má kolem 3 kB, buffer 5 kB.
+- Plná dávka (3 × 144 slotů) má kolem 3,5 kB, buffer 5 kB.
 
 ### Výsledky a plánování
 

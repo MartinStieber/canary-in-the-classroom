@@ -2,7 +2,7 @@
 
 Náhrada čidlového uzlu pro vývoj a testy panelu bez SCD41. Běží na libovolné desce s **ESP32-C3** a odpovídá panelu stejným protokolem jako [`sensor-node`](../sensor-node/) (`../common/let_proto.hpp`), jen místo měření generuje plynulou křivku CO₂, teploty a vlhkosti.
 
-Teď je to uzel 3 (`NODE_3_MAC` v `let_proto.hpp`), učebna SE3.147.
+Ve skutečném nasazení se nepoužívá, všechny tři učebny mají `sensor-node` (MAC v `let_proto.hpp`). Pro test je potřeba MAC desky C3 dočasně zapsat do jednoho z `NODE_1_MAC` až `NODE_3_MAC` místo skutečného uzlu (a ten odpojit), jinak se C3 hlásí jako uzel 1 (`FALLBACK_NODE_ID`) a kolidoval by se skutečným uzlem 1.
 
 ## Build (ESP-IDF)
 
@@ -35,7 +35,7 @@ Konstanty jsou na začátku [`src/main.cpp`](src/main.cpp) (`SAMPLE_INTERVAL_MS`
 
 Uzel se dá kdykoli restartovat tlačítkem RESET (EN): přijde o historii, dostane nové `boot_id` a jako důvod pošle `LET_RST_EXT`. Panel pak:
 
-1. v příštím cyklu pozná nové `boot_id`, zařadí historii starého běhu do fronty `prev` a nahraje ji ještě v tomto cyklu (log `Node 3 restarted (boot …), upload moved to this cycle`),
+1. v příštím cyklu pozná nové `boot_id`, zařadí historii starého běhu do fronty `prev` a nahraje ji ještě v tomto cyklu (log `Node <id> restarted (boot …), upload moved to this cycle`),
 2. v dalším cyklu nahraje aktuální historii,
 3. na dashboardu se start objeví v okně **Nastavení → Diagnostika** s důvodem „reset tlačítkem (EN)“.
 

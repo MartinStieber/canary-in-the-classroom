@@ -11,9 +11,9 @@ Postup: na schůzce projít bod po bodu, do řádku **Rozhodnuto** napsat výsle
 | 1 | Jak často překreslovat displej | panel | implementováno C, potvrdit |
 | 2 | Jak často nahrávat na cloud | panel + cloud | implementováno (6 h), potvrdit |
 | 3 | Zdroj času na panelu | panel + cloud | implementováno (RTC + sync), potvrdit |
-| 4 | ESP-NOW: kanál a šifrování | panel + uzly + druhý tým | otevřeno |
-| 5 | Přístup do sítě a cloud | panel + cloud | otevřeno |
-| 6 | Chování při nízké baterii | panel | otevřeno |
+| 4 | ESP-NOW: kanál a šifrování | panel + uzly + druhý tým | kanál 1 koordinovaný, bez šifrování (nasazeno) |
+| 5 | Přístup do sítě a cloud | panel + cloud | Cloudflare Worker + D1, v nasazení funguje |
+| 6 | Chování při nízké baterii | panel | implementováno (dál po 10 min), potvrdit |
 | 7 | Přesnost časů slotů | panel + cloud + uzly | navrženo (±10 min stačí) |
 
 ---
@@ -33,7 +33,7 @@ Co rozhodnout navíc: jestli se čte "změna kategorie" i pro trend (CO₂ roste
 
 **Návrh:** B, s možností přejít na C, pokud měření ukáže, že baterie nestačí.
 **Implementováno:** C (přechod na B = změnit `kRedrawEveryCycles` na 2).
-**Naměřeno (2026-12-02):** s C ≈ 20 mAh/den, tedy ≈ 165 dní; při překreslení v každém cyklu ≈ 74 dní. Odhady v tabulce jsou starší a počítaly s jinou spotřebou; podrobně v [README panelu](firmware/central-station/README.md#energetická-bilance).
+**Naměřeno (2026-12-02):** s C ≈ 20,3 mAh/den, tedy ≈ 167 dní; při překreslení v každém cyklu ≈ 74 dní. Odhady v tabulce jsou starší a počítaly s jinou spotřebou; podrobně v [README panelu](firmware/central-station/README.md#energetická-bilance).
 **Rozhodnuto:** …
 
 ## 2. Jak často nahrávat na cloud

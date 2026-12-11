@@ -36,7 +36,9 @@ V `let_proto.hpp` jsou jako `PANEL_MAC` (panel, `node_id` 0) a `NODE_1_MAC` až 
 | 0 (panel) | ESPink v3.6 (ESP32-S3) | `A4:CB:8F:C3:C1:50` |
 | 1 | ESP32-D0WD-V3 (sensor-node) | `C4:DE:E2:5A:5C:9C` |
 | 2 | ESP32-D0WD-V3 (sensor-node) | `A8:42:E3:81:51:3C` |
-| 3 | ESP32-C3 (`c3-dummy-node`, simulovaná data) | `48:F6:EE:11:DC:FC` |
+| 3 | ESP32-D0WD-V3 (sensor-node) | `FC:B4:67:D9:90:FC` |
+
+Testovací `c3-dummy-node` v tabulce není: jeho MAC je potřeba dočasně zapsat místo některého uzlu, jinak se hlásí jako uzel 1 (viz jeho [README](../c3-dummy-node/README.md)).
 
 Uzel si `node_id` určí podle své MAC. Při výměně desky přečtěte MAC (`esp_read_mac(mac, ESP_MAC_WIFI_STA)`, uzel ji vypíše i při startu) a opravte hlavičku.
 
@@ -221,8 +223,8 @@ Historii přijme, jen když dorazily všechny části, sloty na sebe **navazují
 
 ## Co ověřit při prvním propojení
 
-- [x] Skutečné MAC adresy v `let_proto.hpp` (uzly 1 a 2 s panelem komunikují).
-- [ ] Stejný kanál a `team_id` na obou stranách (kanál ještě potvrdit s druhým týmem).
+- [x] Skutečné MAC adresy v `let_proto.hpp` (všechny tři uzly s panelem komunikovaly během nasazení 4.–10. 12. 2026).
+- [x] Stejný kanál a `team_id` na obou stranách (kanál 1 koordinovaný s druhým týmem, `team_id` = 1).
 - [ ] Uzel stihne `RESP` do 100 ms a mezi zprávami `HIST` nedělá delší pauzy.
 - [ ] Opakovaný `req_id` vrací stejnou odpověď.
 - [ ] Celá historie (2 zprávy) i přírůstek (1 zpráva).
