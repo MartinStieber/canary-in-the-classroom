@@ -239,5 +239,5 @@ Obě strany musí používat stejnou verzi. Při změně formátu zvyš `LET_VER
 Panel posílá `POST /v1/ingest` s JSON (stav panelu, poslední měření uzlů včetně `uptime_s` a `reset_reason`, nepotvrzené sloty historie) a dostane `ok`, `server_unix` a `ack`. Úplný formát s příkladem je v komentáři [`cloud_proto.hpp`](cloud_proto.hpp), podrobnosti a důvody v [README panelu](../central-station/README.md#struktury-zpráv).
 
 - Verze `CLOUD_FORMAT_VERSION` je nezávislá na `LET_VERSION`.
-- Panel používá konstanty přímo (`cloud_payload.cpp`, `cloud_uploader.cpp`). Worker v TypeScriptu je zrcadlí v [`server-dashboard/src/proto.ts`](../server-dashboard/).
+- Panel používá konstanty přímo (`cloud_payload.cpp`, `cloud_uploader.cpp`). Worker v TypeScriptu je zrcadlí v [`server-dashboard/src/proto.ts`](../server-dashboard/src/proto.ts).
 - Při změně upravit hlavičku i `proto.ts` ve stejném pull requestu, u nekompatibilní změny zvýšit `CLOUD_FORMAT_VERSION`.
