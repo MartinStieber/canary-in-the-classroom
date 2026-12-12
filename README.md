@@ -25,8 +25,8 @@ Jako kanárek v dole: dřív než se začneme dusit, dá vědět, že je čas ot
 | `firmware/server-dashboard/` | Server a dashboard (Cloudflare Worker + D1) |
 | `firmware/common/` | Sdílený protokol a konstanty (jediný zdroj pravdy): ESP-NOW panel ↔ uzel, HTTP panel ↔ server |
 | `hardware/` | Schémata zapojení |
-| `models/` | 3D modely a podklady pro tisk (krabičky, držáky) |
-| `docs/` | Dokumentace, zadání, podklady |
+| `models/` | 3D modely krabiček pro tisk (STL), po složkách `central-station/` a `sensor-node/` |
+| `docs/` | Zadání, technická dokumentace, rendery krabiček |
 | `presentation/` | Prezentace |
 
 ## Tým
